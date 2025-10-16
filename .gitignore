@@ -1,0 +1,22 @@
+# standard Python ignores
+__pycache__/
+*.py[cod]
+venv/
+env/
+.venv/
+
+# dotenv
+.env
+
+# chroma db directories
+embeddings/chroma_db/vector_db/
+embeddings/chroma_db/poke.db
+embeddings/chroma_db/images/
+scraping/images/
+scraping/pokemon.csv
+scraping/types.csv
+scraping/__pycache__/
+webapp/__pycache__/
+*.sqlite3
+*.db
+*.log

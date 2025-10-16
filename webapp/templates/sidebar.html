@@ -1,0 +1,28 @@
+<!-- sidebar.html: Fragmento reutilizable para el menú lateral -->
+<div class="sidebar" id="sidebar">
+  <ul>
+    {% if request.path != '/' %}
+    <li><a href="/">Inicio</a></li>
+    {% endif %} {% if request.path != '/quiz.html' %}
+    <li><a href="/quiz.html">Quiz Pokémon</a></li>
+    {% endif %} {% if request.path != '/showdown.html' %}
+    <li><a href="/showdown.html">ShowDown</a></li>
+    {% endif %}
+  </ul>
+</div>
+<div id="sidebar-overlay" class="sidebar-overlay"></div>
+<button class="open-sidebar" onclick="toggleSidebar()">☰</button>
+<script>
+  function toggleSidebar() {
+    var sidebar = document.getElementById("sidebar");
+    var overlay = document.getElementById("sidebar-overlay");
+    var isActive = sidebar.classList.toggle("active");
+    overlay.style.display = isActive ? "block" : "none";
+  }
+  document.getElementById("sidebar-overlay").onclick = function () {
+    var sidebar = document.getElementById("sidebar");
+    var overlay = document.getElementById("sidebar-overlay");
+    sidebar.classList.remove("active");
+    overlay.style.display = "none";
+  };
+</script>
