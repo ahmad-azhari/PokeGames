@@ -60,7 +60,6 @@ def find_image_for(pokedex_number: str, name: str) -> Optional[Path]:
         candidates.append(cleaned)
         candidates.append(name.lower().replace(" ", "_"))
 
-    exts = [".png", ".jpg", ".jpeg", ".gif", ""]
     for c in candidates:
         for f in IMAGES_SRC.iterdir():
             if not f.is_file():
@@ -96,6 +95,7 @@ def create_tables(conn: sqlite3.Connection) -> None:
             pokedex_number INTEGER,
             name TEXT,
             image_path TEXT,
+            usage_pct REAL,
             data TEXT,
             UNIQUE(pokedex_number, name)
         )
@@ -114,6 +114,14 @@ def create_tables(conn: sqlite3.Connection) -> None:
         """
     )
     conn.commit()
+
+def ensure_usage_column(conn: sqlite3.Connection) -> None:
+    """Ensure pokemons.usage_pct exists on older DBs."""
+    cur = conn.cursor()
+    cols = [r[1] for r in cur.execute("PRAGMA table_info(pokemons)").fetchall()]
+    if "usage_pct" not in cols:
+        cur.execute("ALTER TABLE pokemons ADD COLUMN usage_pct REAL DEFAULT 0.0")
+        conn.commit()
 
 
 def load_types(conn: sqlite3.Connection, types_csv: Path) -> Dict[str, int]:
@@ -139,14 +147,17 @@ def load_types(conn: sqlite3.Connection, types_csv: Path) -> Dict[str, int]:
     return mapping
 
 
-def upsert_pokemon(conn: sqlite3.Connection, pokedex_number: Optional[int], name: str, data_json: str, image_rel_path: Optional[str]) -> int:
+def upsert_pokemon(conn: sqlite3.Connection, pokedex_number: Optional[int], name: str, data_json: str, image_rel_path: Optional[str], usage_pct: Optional[float]) -> int:
     cur = conn.cursor()
     # Try to match by pokedex_number first
     if pokedex_number is not None:
         cur.execute("SELECT id FROM pokemons WHERE pokedex_number = ?", (pokedex_number,))
         r = cur.fetchone()
         if r:
-            cur.execute("UPDATE pokemons SET name=?, data=?, image_path=? WHERE id=?", (name, data_json, image_rel_path, r[0]))
+            cur.execute(
+                "UPDATE pokemons SET name=?, data=?, image_path=?, usage_pct=? WHERE id=?",
+                (name, data_json, image_rel_path, usage_pct, r[0])
+            )
             conn.commit()
             return r[0]
 
@@ -154,11 +165,14 @@ def upsert_pokemon(conn: sqlite3.Connection, pokedex_number: Optional[int], name
     cur.execute("SELECT id FROM pokemons WHERE name = ?", (name,))
     r = cur.fetchone()
     if r:
-        cur.execute("UPDATE pokemons SET pokedex_number=?, data=?, image_path=? WHERE id=?", (pokedex_number, data_json, image_rel_path, r[0]))
+        cur.execute(
+            "UPDATE pokemons SET pokedex_number=?, data=?, image_path=?, usage_pct=? WHERE id=?",
+            (pokedex_number, data_json, image_rel_path, usage_pct, r[0])
+        )
         conn.commit()
         return r[0]
 
-    cur.execute("INSERT INTO pokemons(pokedex_number, name, data, image_path) VALUES (?,?,?,?)", (pokedex_number, name, data_json, image_rel_path))
+    cur.execute("INSERT INTO pokemons(pokedex_number, name, data, image_path, usage_pct) VALUES (?,?,?,?,?)", (pokedex_number, name, data_json, image_rel_path, usage_pct))
     conn.commit()
     return cur.lastrowid
 
@@ -186,6 +200,7 @@ def process():
     ensure_dirs()
     conn = sqlite3.connect(str(DB_PATH))
     create_tables(conn)
+    ensure_usage_column(conn)
 
     type_map = load_types(conn, SCRAPING_DIR / 'types.csv')
 
@@ -226,8 +241,16 @@ def process():
                 except Exception as e:
                     print(f"Warning copying image {img_src} -> {dest}: {e}")
 
+            # parse usage_pct safely
+            usage_pct: Optional[float] = None
+            if 'usage_pct' in row and row['usage_pct'] is not None and str(row['usage_pct']).strip() != '':
+                try:
+                    usage_pct = float(str(row['usage_pct']).strip())
+                except Exception:
+                    usage_pct = None
+
             data_json = json.dumps(row, ensure_ascii=False)
-            pid = upsert_pokemon(conn, number, name, data_json, img_rel)
+            pid = upsert_pokemon(conn, number, name, data_json, img_rel, usage_pct)
             if types_list:
                 link_pokemon_types(conn, pid, types_list, type_map)
 

@@ -4,10 +4,90 @@ import sqlite3
 import json
 import random
 from pathlib import Path
+import os
+import pandas as pd
+from dotenv import load_dotenv
+from openai import OpenAI
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
 DB_SQLITE = Path(__file__).resolve().parent.parent / 'embeddings' / 'chroma_db' / 'poke.db'
 DB_IMAGES = Path(__file__).resolve().parent.parent / 'embeddings' / 'chroma_db' / 'images'
+
+load_dotenv()
+API_KEY = os.getenv("GOOGLE_API_KEY")
+MODEL = os.getenv("LLM_MODEL", "gemini-2.0-flash")
+openai = OpenAI(base_url="https://generativelanguage.googleapis.com/v1beta", api_key=API_KEY)
+
+def _parse_types_field(v: str):
+    if not isinstance(v, str) or v.strip() == "":
+        return []
+    v = v.strip()
+    if v.startswith("[") and v.endswith("]"):
+        try:
+            arr = json.loads(v.replace("'", '"'))
+            return [a.strip().upper() for a in arr if a]
+        except Exception:
+            v = v[1:-1]
+    return [t.strip().upper() for t in v.split(",") if t.strip()]
+
+def _build_context_from_csv(top_n: int = 200):
+    csv_path = Path(__file__).resolve().parent.parent / "scraping" / "pokemon.csv"
+    if not csv_path.exists():
+        return "ERROR: pokemon.csv not found on server."
+    df = pd.read_csv(csv_path, dtype=str).fillna("")
+    if "usage_pct" in df.columns:
+        try:
+            df["usage_pct"] = pd.to_numeric(df["usage_pct"], errors="coerce").fillna(0.0)
+        except Exception:
+            df["usage_pct"] = 0.0
+    else:
+        df["usage_pct"] = 0.0
+    df["types_list"] = df.get("types", "").apply(_parse_types_field)
+    if top_n:
+        df = df.head(top_n)
+    lines = []
+    for _, r in df.iterrows():
+        types = ", ".join(r["types_list"]) if r["types_list"] else "UNKNOWN"
+        lines.append(f"{r.get('name','')} | types: {types} | usage_pct: {r.get('usage_pct', 0.0)}")
+    extra = (
+        "\n\nNotas: un equipo equilibrado busca cubrir debilidades y resistencias, incluir roles (sweeper, wall, pivot, support), "
+        "evitar demasiados del mismo tipo principal y considerar checks/counters. Usa solo la info anterior para responder."
+    )
+    return "Pokémon (lista):\n" + "\n".join(lines) + extra
+
+@app.route("/api/ask-model", methods=["POST"])
+def api_ask_model():
+    body = request.get_json(silent=True) or {}
+    question = str(body.get("question", "")).strip()
+    try:
+        top_n = int(body.get("top_n", 200))
+    except Exception:
+        top_n = 200
+
+    if not question:
+        return jsonify({"error": "Pregunta vacía"}), 400
+
+    contexto = _build_context_from_csv(top_n=top_n)
+    if contexto.startswith("ERROR:"):
+        return jsonify({"error": contexto}), 500
+
+    system_prompt = (
+        "Eres un experto en Pokémon competitivo. Responde usando solo la información del contexto proporcionado. "
+        "Si la respuesta requiere datos fuera del contexto, di claramente que no está en el contexto. Responde en español."
+    )
+
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": f"Contexto:\n{contexto}\n\nPregunta: {question}"}
+    ]
+
+    try:
+        resp = openai.chat.completions.create(model=MODEL, messages=messages)
+        answer = resp.choices[0].message.content
+    except Exception as e:
+        return jsonify({"error": "Error al llamar al modelo", "details": str(e)}), 500
+
+    return jsonify({"answer": answer})
 
 @app.route('/showdown.html')
 def showdown():
