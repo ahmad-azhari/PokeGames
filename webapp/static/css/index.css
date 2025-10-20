@@ -21,4 +21,12 @@
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
   border: 2px solid #1e90ff;
   opacity: 0.95;
+  object-fit: contain;
+}
+
+/* Cuando el video está en transición */
+#index-video.transitioning {
+  position: fixed;
+  z-index: 9999;
+  object-fit: cover;
 }
