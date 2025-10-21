@@ -3,10 +3,53 @@ let current = 0;
 let score = 0;
 let pistaUsada = false;
 
+const startBtn = document.getElementById("start-quiz-btn");
+const startContainer = document.getElementById("start-quiz-container");
+const quizContainer = document.getElementById("quiz-container");
+const scoreContainer = document.getElementById("score-container");
+const nextButtonContainer = document.getElementById("next-button-container");
+const nextBtn = document.getElementById("next-btn");
+
+function showStartButton(finalScore = null) {
+  startContainer.style.display = "flex";
+  quizContainer.style.display = "none";
+  scoreContainer.style.display = "none";
+  nextButtonContainer.style.display = "none";
+  if (finalScore !== null) {
+    startContainer.innerHTML = `<div style='text-align:center;'>
+      <p style='font-size:1.2em;margin-bottom:1em;'>Puntuación final: <strong>${finalScore}</strong></p>
+      <button id='start-quiz-btn'>Empezar Quiz</button>
+    </div>`;
+    document.getElementById("start-quiz-btn").onclick = startQuiz;
+  } else {
+    startContainer.innerHTML = `<button id='start-quiz-btn'>Empezar Quiz</button>`;
+    document.getElementById("start-quiz-btn").onclick = startQuiz;
+  }
+}
+
+function hideStartButton() {
+  startContainer.style.display = "none";
+  quizContainer.style.display = "flex";
+  scoreContainer.style.display = "flex";
+  nextButtonContainer.style.display = "flex";
+}
+
+function startQuiz() {
+  fetch("/api/generate-questions")
+    .then((r) => r.json())
+    .then((data) => {
+      questions = data.questions || [];
+      current = 0;
+      score = 0;
+      hideStartButton();
+      renderQuestion();
+      updateScore();
+    });
+}
+
 function renderQuestion() {
   const q = questions[current];
-  const container = document.getElementById("quiz-container");
-  container.innerHTML = "";
+  quizContainer.innerHTML = "";
   pistaUsada = false;
   if (!q) return;
 
@@ -17,12 +60,12 @@ function renderQuestion() {
     marcador.id = "question-marker";
   }
   marcador.textContent = `Pregunta: ${current + 1} / ${questions.length}`;
-  container.appendChild(marcador);
+  quizContainer.appendChild(marcador);
 
   // Question
   const qtext = document.createElement("h2");
   qtext.textContent = q.question;
-  container.appendChild(qtext);
+  quizContainer.appendChild(qtext);
 
   // Image (wait for load before showing rest)
   if (q.pokemon.image_file) {
@@ -35,7 +78,7 @@ function renderQuestion() {
       img.style.display = "block";
       showRest();
     };
-    container.appendChild(img);
+    quizContainer.appendChild(img);
   } else {
     showRest();
   }
@@ -68,7 +111,7 @@ function renderQuestion() {
           pistaBtn.textContent += "Desconocido";
         }
       };
-      container.appendChild(pistaBtn);
+      quizContainer.appendChild(pistaBtn);
     }
     // Options
     const optionsDiv = document.createElement("div");
@@ -95,19 +138,19 @@ function renderQuestion() {
             }
           });
         }
-        document.getElementById("next-btn").style.display = "inline";
+        nextBtn.style.display = "inline";
         Array.from(optionsDiv.querySelectorAll("button")).forEach((b) => (b.disabled = true));
         updateScore();
       };
       optionsDiv.appendChild(btn);
     });
-    container.appendChild(optionsDiv);
-    document.getElementById("next-btn").style.display = "none";
+    quizContainer.appendChild(optionsDiv);
+    nextBtn.style.display = "none";
   }
 }
 
 function updateScore() {
-  document.getElementById("score-container").textContent = `Puntuación: ${score} / ${questions.length}`;
+  scoreContainer.textContent = `Puntuación: ${score} / ${questions.length}`;
 }
 
 function nextQuestion() {
@@ -115,25 +158,20 @@ function nextQuestion() {
   if (current < questions.length) {
     renderQuestion();
   } else {
-    document.getElementById(
-      "quiz-container"
-    ).innerHTML = `<h2>¡Quiz terminado!</h2><p>Puntuación final: ${score} / ${questions.length}</p>`;
-    document.getElementById("next-btn").style.display = "none";
+    quizContainer.innerHTML = `<h2>¡Quiz terminado!</h2><p>Puntuación final: ${score} / ${questions.length}</p>`;
+    nextBtn.style.display = "none";
+    scoreContainer.style.display = "block";
+    nextButtonContainer.style.display = "none";
+    showStartButton(`${score} / ${questions.length}`);
   }
   updateScore();
 }
 
-document.getElementById("next-btn").onclick = nextQuestion;
+nextBtn.onclick = nextQuestion;
 
-fetch("/api/generate-questions")
-  .then((r) => r.json())
-  .then((data) => {
-    questions = data.questions || [];
-    current = 0;
-    score = 0;
-    renderQuestion();
-    updateScore();
-  });
+showStartButton();
+
+startBtn.onclick = startQuiz;
 
 function getTypeColor(type) {
   switch (type.toUpperCase()) {

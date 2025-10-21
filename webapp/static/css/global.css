@@ -6,13 +6,16 @@ body {
 }
 body {
   background: #121212;
-  color: #fff;
+  color: #1e90ff;
   font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
 }
 h1 {
   text-align: center;
   font-size: 4rem;
   margin-top: 2rem;
+}
+h2 {
+  color: white;
 }
 #question-marker {
   font-size: 1.2rem;
