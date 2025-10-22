@@ -14,7 +14,7 @@ document.addEventListener("DOMContentLoaded", () => {
     <textarea id="llm-question" rows="3" style="width:100%; color:#000; background:#fff; border:1px solid #ccc; padding:8px;" placeholder="Escribe tu pregunta aquí (ej: Completa mi equipo: Infernape, Sceptile, Scizor)"></textarea>
     <div style="display:flex;gap:8px;align-items:center;margin-top:8px; justify-content:center;">
       <label for="llm-topn">Num de pokemon en contexto:</label>
-      <input id="llm-topn" type="number" value="200" min="0" max="1025" step="10" style="width:100px;">
+      <input id="llm-topn" type="number" value="1025" min="0" max="1025" step="10" style="width:100px;">
       <button id="llm-submit" style="padding:6px 12px;">Preguntar</button>
       <button id="llm-clear" style="padding:6px 12px;">Limpiar</button>
       <span id="llm-status" style="margin-left:8px;color:#666;"></span>
@@ -41,7 +41,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const question = questionEl.value.trim();
     // si ponemos 0 en la UI, se enviará 0 (el servidor interpreta 0 o null como "incluir todo")
     const top_n = Number.isNaN(parseInt(topnEl.value, 10))
-      ? 200
+      ? 1025
       : parseInt(topnEl.value, 10);
     if (!question) {
       outputEl.textContent = "Escribe una pregunta.";

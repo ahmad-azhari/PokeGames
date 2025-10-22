@@ -30,7 +30,7 @@ def _parse_types_field(v: str):
             v = v[1:-1]
     return [t.strip().upper() for t in v.split(",") if t.strip()]
 
-def _build_context_from_csv(top_n: int = 200):
+def _build_context_from_csv(top_n: int = 1025):
     csv_path = Path(__file__).resolve().parent.parent / "scraping" / "pokemon.csv"
     if not csv_path.exists():
         return "ERROR: pokemon.csv not found on server."
@@ -60,7 +60,7 @@ def api_ask_model():
     body = request.get_json(silent=True) or {}
     question = str(body.get("question", "")).strip()
     try:
-        top_n = int(body.get("top_n", 200))
+        top_n = int(body.get("top_n", 1025))
     except Exception:
         top_n = 200
 
@@ -73,6 +73,7 @@ def api_ask_model():
 
     system_prompt = (
         "Eres un experto en Pokémon competitivo. Responde usando solo la información del contexto proporcionado. "
+        "Si el usuario te pide un equipo equilibrado de Pokémon, devuelvele 6 pokemon intentando que cada uno sea de dierente tipo usando los dos tipos del pokemon si es que tiene más de uno, incluyendo el porcentaje de uso que tienen"
         "Si la respuesta requiere datos fuera del contexto, di claramente que no está en el contexto. Responde en español."
     )
 

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import requests
 import pandas as pd
+import re
 from dotenv import load_dotenv
 from openai import OpenAI
 import gradio as gr
@@ -107,6 +108,52 @@ def tool_smogon(name_or_top: str = "") -> str:
     except Exception as e:
         return f"Smogon error: {e}"
 
+
+def tool_smogon_sets(name: str) -> str:
+    """Try to extract commonly used sets from the Smogon dex page for a pokemon.
+    This is a best-effort scraper: Smogon page structure can change, so the tool
+    attempts several patterns and returns a short, human-readable list or a fallback message.
+    """
+    if not name:
+        return "No se proporcionó nombre para Smogon Sets."
+    slug = normalize_for_api(name)
+    
+    url = f"https://www.smogon.com/dex/sv/pokemon/{slug}/"
+    try:
+        r = requests.get(url, timeout=12)
+        r.raise_for_status()
+        text = r.text
+        # Try to extract lists of common sets or movesets
+        # Several patterns, because Smogon HTML can vary
+        patterns = [
+            r"Most common sets(?:.*?)</h3>(.*?)</ul>",
+            r"Common sets(?:.*?)</h3>(.*?)</ul>",
+            r"Most common movesets(?:.*?)</h3>(.*?)</ul>",
+            r"aria-label=\"Popular movesets\">(.*?)</section>",
+        ]
+        for pat in patterns:
+            m = re.search(pat, text, re.S | re.I)
+            if m:
+                html = m.group(1)
+                items = re.findall(r"<li.*?>(.*?)</li>", html, re.S)
+                cleaned = []
+                for it in items[:6]:
+                    s = re.sub(r"<.*?>", "", it)
+                    s = re.sub(r"\s+", " ", s).strip()
+                    if s:
+                        cleaned.append(s)
+                if cleaned:
+                    return "Smogon common sets (best-effort):\n" + "\n".join([f"- {c}" for c in cleaned])
+
+        # Fallback: search for text blocks indicating sets
+        m2 = re.findall(r"(sets?:|moveset|Common moves)[^\n\<]{0,200}", text, re.I)
+        if m2:
+            return "Smogon sets (fallback snippet):\n" + "\n".join(m2[:6])
+
+        return "No se encontraron sets estructurados en la página de Smogon para ese Pokémon."
+    except Exception as e:
+        return f"Smogon sets error: {e}"
+
 # LLM call helper
 def ask_llm_with_context(question: str, context: str) -> str:
     system_prompt = ("Eres un experto en Pokémon competitivo. Responde usando solo la información del contexto proporcionado. "
@@ -128,7 +175,7 @@ with gr.Blocks(title="PokeDown - Gradio Tools + LLM") as demo:
         question = gr.Textbox(label="Pregunta al LLM", placeholder="Ej: Completa mi equipo: Infernape, Sceptile, Scizor", lines=2)
         top_n = gr.Number(value=200, label="Top N en contexto (0 = incluir todo)")
     with gr.Row():
-        tool_select = gr.Dropdown(choices=["None","PokeAPI","Smogon"], value="None", label="Tool (opcional)")
+        tool_select = gr.Dropdown(choices=["None","PokeAPI","Smogon","Smogon Sets"], value="None", label="Tool (opcional)")
         tool_input = gr.Textbox(label="Input para la tool (nombre o vacio)", placeholder="Ej: Koraidon")
         include_tool = gr.Checkbox(value=True, label="Incluir salida de la tool en el contexto")
     output = gr.Textbox(label="Respuesta / salida", lines=12)
@@ -141,6 +188,8 @@ with gr.Blocks(title="PokeDown - Gradio Tools + LLM") as demo:
             return tool_pokeapi(tool_arg)
         if tool_choice == "Smogon":
             return tool_smogon(tool_arg)
+        if tool_choice == "Smogon Sets":
+            return tool_smogon_sets(tool_arg)
         return "No tool selected."
 
     def on_ask(q, top_n_val, tool_choice, tool_arg, include_tool_flag):
@@ -155,6 +204,8 @@ with gr.Blocks(title="PokeDown - Gradio Tools + LLM") as demo:
                 tool_out = tool_pokeapi(tool_arg)
             elif tool_choice == "Smogon":
                 tool_out = tool_smogon(tool_arg)
+            elif tool_choice == "Smogon Sets":
+                tool_out = tool_smogon_sets(tool_arg)
             # attach tool output
             context = f"Tool output:\n{tool_out}\n\n{context}"
         # ask LLM
