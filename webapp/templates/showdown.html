@@ -6,12 +6,47 @@
     <link rel="stylesheet" href="/static/css/global.css" />
     <link rel="stylesheet" href="/static/css/sidebar.css" />
     <title>PokeDown</title>
+    <style>
+      .gradio-wrapper {
+        display: flex;
+        justify-content: center;
+        margin-top: 18px;
+      }
+      .gradio-fallback {
+        color: #000;
+        text-align: center;
+        margin-top: 8px;
+      }
+    </style>
   </head>
   <body>
     {% include 'sidebar.html' %}
     <div class="main-content">
       <h1>PokeDown</h1>
-      <!-- El panel LLM se inyecta por static/js/showdown.js -->
+
+      <div class="gradio-wrapper">
+        {% if gradio_port %}
+        <iframe
+          id="gradio-frame"
+          src="http://127.0.0.1:{{ gradio_port }}"
+          style="
+            width: 1000px;
+            height: 760px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+          "
+          title="PokeDown Gradio"
+        ></iframe>
+        {% else %}
+        <div class="gradio-fallback">
+          Gradio no arrancado aún. Abre el asistente en:
+          <a href="http://127.0.0.1:7861" target="_blank" rel="noopener"
+            >http://127.0.0.1:7861</a
+          >
+        </div>
+        {% endif %}
+      </div>
     </div>
     <script src="/static/showdown.js"></script>
   </body>
