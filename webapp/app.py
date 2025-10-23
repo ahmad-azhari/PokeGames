@@ -1,25 +1,140 @@
-
-from flask import Flask, render_template, jsonify, request, redirect, send_from_directory
+import threading
+from flask import Flask, render_template, jsonify, send_from_directory, request
 import sqlite3
 import json
 import random
 from pathlib import Path
+import os
+import pandas as pd
+from dotenv import load_dotenv
+import requests
+from openai import OpenAI
+import gradio as gr
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
 DB_SQLITE = Path(__file__).resolve().parent.parent / 'embeddings' / 'chroma_db' / 'poke.db'
 DB_IMAGES = Path(__file__).resolve().parent.parent / 'embeddings' / 'chroma_db' / 'images'
 
-@app.route('/showdown.html')
-def showdown():
-    return render_template('showdown.html')
+load_dotenv()
+OPENAI_API_KEY = os.getenv("GOOGLE_API_KEY")
+MODEL = os.getenv("LLM_MODEL", "gemini-2.0-flash")
+openai = OpenAI(base_url="https://generativelanguage.googleapis.com/v1beta", api_key=OPENAI_API_KEY)
 
-@app.route('/')
-def index():
-    return render_template('index.html')
+ROOT = Path(__file__).resolve().parents[1]
+POKEMON_CSV = ROOT / "scraping" / "pokemon.csv"
 
-@app.route('/quiz.html')
-def quiz():
-    return render_template('quiz.html')
+def normalize_for_api(name: str) -> str:
+    s = (name or "").lower().strip()
+    s = s.replace(" ", "-").replace(".", "").replace("'", "").replace("(", "").replace(")", "")
+    return s
+
+def _parse_types_field(v: str):
+    if not isinstance(v, str) or v.strip() == "":
+        return []
+    v = v.strip()
+    if v.startswith("[") and v.endswith("]"):
+        try:
+            arr = json.loads(v.replace("'", '"'))
+            return [a.strip().upper() for a in arr if a]
+        except Exception:
+            v = v[1:-1]
+    return [t.strip().upper() for t in v.split(",") if t.strip()]
+
+# -------------------- TOOLS -------------------- #
+
+def recomendador_cobertura(pokemon_name: str, type_chart_csv: str):
+    df = pd.read_csv(POKEMON_CSV)
+    chart = pd.read_csv(type_chart_csv)
+
+    # Detectar nombres de columnas
+    col_attacker = next((c for c in chart.columns if c.lower() in ["attacker", "attacking_type"]), None)
+    col_defender = next((c for c in chart.columns if c.lower() in ["defender", "defending_type"]), None)
+    col_multiplier = next((c for c in chart.columns if c.lower() in ["multiplier", "effectiveness"]), None)
+
+    if not all([col_attacker, col_defender, col_multiplier]):
+        return "❌ No se reconocen las columnas del archivo de tipos."
+
+    # Mapeo de abreviaciones → nombres completos
+    type_map = {
+        "NOR": "NORMAL", "FIR": "FIRE", "WAT": "WATER", "ELE": "ELECTRIC", "GRA": "GRASS",
+        "ICE": "ICE", "FIG": "FIGHTING", "POI": "POISON", "GRO": "GROUND", "FLY": "FLYING",
+        "PSY": "PSYCHIC", "BUG": "BUG", "ROC": "ROCK", "GHO": "GHOST", "DRA": "DRAGON",
+        "DAR": "DARK", "STE": "STEEL", "FAI": "FAIRY"
+    }
+
+    # Normalizar tipos del CSV
+    chart[col_attacker] = chart[col_attacker].apply(lambda x: type_map.get(str(x).upper(), str(x).upper()))
+    chart[col_defender] = chart[col_defender].apply(lambda x: type_map.get(str(x).upper(), str(x).upper()))
+
+    poke = df[df["name"].str.lower() == pokemon_name.lower()]
+    if poke.empty:
+        return f"No se encontró {pokemon_name}."
+
+    poke_types = poke.iloc[0]["types"].replace(" ", "").upper().split(",")
+
+    # Encontrar tipos que le hacen x2 de daño
+    weaknesses = chart[
+        (chart[col_defender].isin(poke_types)) & (chart[col_multiplier] >= 2)
+    ][col_attacker].unique()
+
+    if len(weaknesses) == 0:
+        return f"{pokemon_name} no tiene debilidades claras en el gráfico de tipos."
+
+    # Buscar Pokémon que sean fuertes contra esas debilidades
+    counter_pokes = df[
+        df["types"].apply(lambda t: any(w in t.upper() for w in weaknesses))
+    ]
+    top = (
+        counter_pokes.sort_values("usage_pct", ascending=False)
+        .head(5)["name"]
+        .tolist()
+    )
+
+    return f"💪 Para cubrir las debilidades de {pokemon_name} ({', '.join(poke_types)}), considera: {', '.join(top)}"
+
+
+# -------------------- FUNCIONES SHOWDOWN -------------------- #
+
+def _build_context_from_csv(top_n=None):
+    if not POKEMON_CSV.exists():
+        return "ERROR: pokemon.csv not found."
+    df = pd.read_csv(POKEMON_CSV, dtype=str).fillna("")
+    if "usage_pct" in df.columns:
+        df["usage_pct"] = pd.to_numeric(df["usage_pct"], errors="coerce").fillna(0.0)
+    else:
+        df["usage_pct"] = 0.0
+    df["types_list"] = df.get("types", "").apply(_parse_types_field)
+
+    if top_n is not None:
+        try:
+            if int(top_n) > 0:
+                df = df.head(int(top_n))
+        except Exception:
+            pass
+
+    lines = []
+    for _, r in df.iterrows():
+        types = ", ".join(r["types_list"]) if r["types_list"] else "UNKNOWN"
+        lines.append(f"{r.get('name','')} | types: {types} | usage_pct: {r.get('usage_pct',0.0)}")
+    extra = ("\n\nNotas: un equipo equilibrado busca cubrir debilidades y resistencias, roles y cobertura. "
+             "Usa solo la información incluida en el contexto para responder.")
+    return "Pokémon (lista):\n" + "\n".join(lines) + extra
+
+def ask_llm_with_context(question: str, context: str) -> str:
+    system_prompt = ("Eres un experto en Pokémon competitivo. Responde usando solo la información del contexto proporcionado."
+        "Si el usuario te pide un equipo equilibrado de Pokémon, devuelvele 6 pokemon intentando que cada uno sea de diferente tipo teniendo en cuenta los dos tipos del pokemon si es que tiene más de uno, normalmente incluirás el porcentaje de uso que tienen los pokemon."
+        "Si la respuesta requiere datos fuera del contexto, di claramente que no está en el contexto. Responde en español.")
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": f"Contexto:\n{context}\n\nPregunta: {question}"}
+    ]
+    try:
+        resp = openai.chat.completions.create(model=MODEL, messages=messages)
+        return resp.choices[0].message.content
+    except Exception as e:
+        return f"LLM error: {e}"
+    
+# -------------------- FUNCIONES QUIZ -------------------- #
 
 @app.route('/api/sample-pokemon')
 def sample_pokemon():
@@ -127,10 +242,63 @@ def generate_questions():
                 })
     return jsonify({'questions': questions})
 
+# -------------------- GRADIO -------------------- #
+def start_gradio():
+    theme = gr.themes.Soft()
+
+    def ask_model(q):
+        if not q:
+            return "❌ Escribe una pregunta primero."
+        context = _build_context_from_csv()
+        return ask_llm_with_context(q, context)
+
+    def cobertura_interface(pokemon_name):
+        return recomendador_cobertura(pokemon_name, ROOT / 'scraping' / 'types.csv')
+
+    with gr.Blocks(title="PokeDown", theme=theme) as demo:
+        gr.Markdown("## 🧠 PokeDown — Chat + Recomendador de Cobertura Pokémon")
+
+        with gr.Tab("🤖 Chat con LLM"):
+            question = gr.Textbox(label="Pregunta al modelo", lines=2, placeholder="Ej: Crea un equipo equilibrado de tipo fuego")
+            output = gr.Textbox(label="Respuesta", lines=10)
+            ask_btn = gr.Button("Preguntar")
+            ask_btn.click(ask_model, inputs=question, outputs=output)
+
+        with gr.Tab("🛡️ Cobertura de debilidades"):
+            poke_input = gr.Textbox(label="Nombre del Pokémon", placeholder="Ej: Charizard")
+            coverage_output = gr.Textbox(label="Pokémon recomendados", lines=4)
+            cover_btn = gr.Button("Recomendar cobertura")
+            cover_btn.click(cobertura_interface, inputs=poke_input, outputs=coverage_output)
+
+    demo.launch(server_name="127.0.0.1", server_port=None, prevent_thread_lock=True)
+
+    
+
+
+# -------------------- RUTAS FLASK -------------------- #
+@app.route('/showdown.html')
+def showdown():
+    # pasamos el puerto de gradio para el iframe
+    gradio_port = 7861
+    return render_template('showdown.html', gradio_port=gradio_port)
+
+@app.route('/')
+def index():
+    return render_template('index.html')
+
+@app.route('/quiz.html')
+def quiz():
+    return render_template('quiz.html')
+
 @app.route('/images/<path:filename>')
 def images(filename):
     images_dir = Path(__file__).resolve().parent.parent / 'embeddings' / 'chroma_db' / 'images'
     return send_from_directory(images_dir, filename)
 
+# -------------------- LANZAMIENTO -------------------- #
 if __name__ == '__main__':
+    # Lanzar Gradio en otro hilo
+    threading.Thread(target=start_gradio, daemon=True).start()
+
+    # Ejecutar Flask normalmente
     app.run(debug=True, port=5000)
