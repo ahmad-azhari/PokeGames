@@ -41,7 +41,6 @@ def normalize_name(name: str) -> str:
         "urshifu-single-strike": "urshifu",
         "nidoran♀": "nidoranF",
         "nidoran♂": "nidoranM"
-        # añade más si hace falta
     }
 
     return special.get(s, s)

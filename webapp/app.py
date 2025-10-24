@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 import requests
 from openai import OpenAI
 import gradio as gr
+import re
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
 DB_SQLITE = Path(__file__).resolve().parent.parent / 'embeddings' / 'chroma_db' / 'poke.db'
@@ -22,6 +23,19 @@ openai = OpenAI(base_url="https://generativelanguage.googleapis.com/v1beta", api
 
 ROOT = Path(__file__).resolve().parents[1]
 POKEMON_CSV = ROOT / "scraping" / "pokemon.csv"
+
+# Prompts del sistema
+SYSTEM_PROMPT_BASE = (
+    "Eres un experto en Pokémon competitivo. Responde usando solo la información del contexto proporcionado. "
+    "Si el usuario te pide un equipo equilibrado de Pokémon, devuélvele 6 pokemon intentando que cada uno sea de diferente tipo teniendo en cuenta los dos tipos del pokemon si es que tiene más de uno, normalmente incluirás el porcentaje de uso que tienen los pokemon. "
+    "Si la respuesta requiere datos fuera del contexto, di claramente que no está en el contexto. Responde en español."
+)
+
+SYSTEM_PROMPT_TOOL = SYSTEM_PROMPT_BASE + (
+    " Si necesitas ejecutar una herramienta para obtener datos (por ejemplo, buscar cobertura de debilidades), responde exactamente con una o varias líneas en el formato:\n"
+    "TOOL_CALL: Cobertura|<nombre_del_pokemon>\n"
+    "y NADA más. Si no necesitas la herramienta, responde directamente en español con la respuesta final."
+)
 
 def normalize_for_api(name: str) -> str:
     s = (name or "").lower().strip()
@@ -121,9 +135,7 @@ def _build_context_from_csv(top_n=None):
     return "Pokémon (lista):\n" + "\n".join(lines) + extra
 
 def ask_llm_with_context(question: str, context: str) -> str:
-    system_prompt = ("Eres un experto en Pokémon competitivo. Responde usando solo la información del contexto proporcionado."
-        "Si el usuario te pide un equipo equilibrado de Pokémon, devuelvele 6 pokemon intentando que cada uno sea de diferente tipo teniendo en cuenta los dos tipos del pokemon si es que tiene más de uno, normalmente incluirás el porcentaje de uso que tienen los pokemon."
-        "Si la respuesta requiere datos fuera del contexto, di claramente que no está en el contexto. Responde en español.")
+    system_prompt = SYSTEM_PROMPT_BASE
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": f"Contexto:\n{context}\n\nPregunta: {question}"}
@@ -247,10 +259,153 @@ def start_gradio():
     theme = gr.themes.Soft()
 
     def ask_model(q):
+
         if not q:
             return "❌ Escribe una pregunta primero."
+
         context = _build_context_from_csv()
-        return ask_llm_with_context(q, context)
+
+        system_prompt = SYSTEM_PROMPT_TOOL
+
+        user_message = f"Contexto:\n{context}\n\nPregunta: {q}"
+
+        try:
+            # Definir la descripción de la herramienta para que el modelo pueda invocarla de forma nativa (como en el ejemplo del notebook).
+            cobertura_function = {
+                "name": "recomendador_cobertura",
+                "description": "Recomienda Pokémon para cubrir las debilidades de un Pokémon dado. Recibe 'pokemon_name' como string.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "pokemon_name": {"type": "string", "description": "Nombre del Pokémon (ej: Pikachu)"}
+                    },
+                    "required": ["pokemon_name"],
+                    "additionalProperties": False
+                }
+            }
+            tools = [{"type": "function", "function": cobertura_function}]
+
+            # Primera llamada: preguntar al modelo y permitir que solicite herramientas si lo desea
+            try:
+                resp = openai.chat.completions.create(model=MODEL, messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_message}
+                ], tools=tools)
+            except TypeError:
+                # Si el cliente no soporta el parámetro 'tools', usar la llamada simple como respaldo
+                resp = openai.chat.completions.create(model=MODEL, messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_message}
+                ])
+
+            first_message = resp.choices[0].message
+            first_text = getattr(first_message, 'content', None) or (first_message.get('content') if isinstance(first_message, dict) else '')
+
+            # Recoger descriptores de llamadas a herramientas devueltos por el modelo (estilo nuevo) si existen
+            tool_calls = []
+            try:
+                tc = first_message.tool_calls
+                if tc:
+                    tool_calls = tc
+            except Exception:
+                # Try dict-style
+                try:
+                    tc = first_message.get('tool_calls', []) if isinstance(first_message, dict) else []
+                    tool_calls = tc or []
+                except Exception:
+                    tool_calls = []
+
+            executed_tools = []
+
+            # Maneja cada llamada a la tool
+            if tool_calls:
+                for call in tool_calls:
+                    # call.function.arguments puede ser un string JSON o un dict según el cliente
+                    try:
+                        fn = call.function
+                        args_raw = fn.arguments if hasattr(fn, 'arguments') else (fn.get('arguments') if isinstance(fn, dict) else None)
+                    except Exception:
+                        # Reintento a toda costa
+                        args_raw = None
+
+                    args = {}
+                    if args_raw:
+                        try:
+                            args = json.loads(args_raw) if isinstance(args_raw, str) else args_raw
+                        except Exception:
+                            args = {}
+
+                    fn_name = call.function.name if hasattr(call.function, 'name') else (call.function.get('name') if isinstance(call.function, dict) else None)
+                    if not fn_name:
+                        continue
+
+                    if fn_name.lower() == 'recomendador_cobertura' or fn_name.lower() == 'cobertura':
+                        pname = args.get('pokemon_name') or args.get('pokemon') or args.get('pokemon_name')
+                        if pname:
+                            tool_out = recomendador_cobertura(pname, ROOT / 'scraping' / 'types.csv')
+                        else:
+                            tool_out = 'Argumento pokemon_name no proporcionado.'
+                    else:
+                        tool_out = f"Tool {fn_name} not implemented."
+
+                    tool_out = ' '.join(str(tool_out).split())
+                    MAX_TOOL_CHARS = 3000
+                    if len(tool_out) > MAX_TOOL_CHARS:
+                        tool_out = tool_out[:MAX_TOOL_CHARS] + '... (truncado)'
+
+                    executed_tools.append({"name": fn_name, "arg": pname if 'pname' in locals() else None, "result": tool_out})
+
+            # Mecanismo alternativo: si el modelo devolvió texto plano como 'TOOL_CALL: Cobertura|Pikachu' en una o varias líneas
+            if not tool_calls and first_text:
+                lines = [l.strip() for l in first_text.splitlines() if l.strip()]
+                tc_lines = []
+                for ln in lines:
+                    m = re.match(r"^TOOL_CALL:\s*(\w+)\|(.+)$", ln, flags=re.IGNORECASE)
+                    if m:
+                        tc_lines.append((m.group(1), m.group(2).strip()))
+
+                if tc_lines:
+                    for tool_name, tool_arg in tc_lines:
+                        if tool_name.lower() == 'cobertura' or tool_name.lower() == 'recomendador_cobertura':
+                            tool_out = recomendador_cobertura(tool_arg, ROOT / 'scraping' / 'types.csv')
+                        else:
+                            tool_out = f"Tool {tool_name} is not implemented."
+
+                        tool_out = ' '.join(str(tool_out).split())
+                        MAX_TOOL_CHARS = 3000
+                        if len(tool_out) > MAX_TOOL_CHARS:
+                            tool_out = tool_out[:MAX_TOOL_CHARS] + '... (truncado)'
+
+                        executed_tools.append({"name": tool_name, "arg": tool_arg, "result": tool_out})
+
+            # Si se ejecutaron herramientas, construir mensajes de seguimiento incluyendo sus salidas y pedir al modelo que continúe
+            if executed_tools:
+                # El contenido asistente debe ser el texto original devuelto por el primer paso (si existe)
+                assistant_content = first_text or ''
+                follow_messages = [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_message},
+                ]
+
+                if assistant_content:
+                    follow_messages.append({"role": "assistant", "content": assistant_content})
+
+                # Añadir un mensaje de sistema por cada herramienta ejecutada con su resultado
+                for t in executed_tools:
+                    follow_messages.append({
+                        "role": "system",
+                        "content": f"Se ha ejecutado la herramienta {t['name']} con argumento '{t.get('arg')}'. Resultado:\n{t['result']}"
+                    })
+
+                follow_messages.append({"role": "user", "content": "Usa la salida de las herramientas anteriores junto con el contexto para responder la pregunta originalmente formulada."})
+
+                resp2 = openai.chat.completions.create(model=MODEL, messages=follow_messages)
+                return resp2.choices[0].message.content
+
+            # Si no se solicitaron ni ejecutaron herramientas, devolver la respuesta del modelo directamente
+            return first_text
+        except Exception as e:
+            return f"LLM error: {e}"
 
     def cobertura_interface(pokemon_name):
         return recomendador_cobertura(pokemon_name, ROOT / 'scraping' / 'types.csv')
