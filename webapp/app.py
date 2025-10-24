@@ -256,7 +256,7 @@ def start_gradio():
         return recomendador_cobertura(pokemon_name, ROOT / 'scraping' / 'types.csv')
 
     with gr.Blocks(title="PokeDown", theme=theme) as demo:
-        gr.Markdown("## 🧠 PokeDown — Chat + Recomendador de Cobertura Pokémon")
+        gr.Markdown("## 🧠 Chat + Recomendador de Cobertura Pokémon")
 
         with gr.Tab("🤖 Chat con LLM"):
             question = gr.Textbox(label="Pregunta al modelo", lines=2, placeholder="Ej: Crea un equipo equilibrado de tipo fuego")
@@ -265,8 +265,8 @@ def start_gradio():
             ask_btn.click(ask_model, inputs=question, outputs=output)
 
         with gr.Tab("🛡️ Cobertura de debilidades"):
-            poke_input = gr.Textbox(label="Nombre del Pokémon", placeholder="Ej: Charizard")
-            coverage_output = gr.Textbox(label="Pokémon recomendados", lines=4)
+            poke_input = gr.Textbox(label="Nombre del Pokémon", placeholder="Ej: Charizard", lines=2)
+            coverage_output = gr.Textbox(label="Pokémon recomendados", lines=5)
             cover_btn = gr.Button("Recomendar cobertura")
             cover_btn.click(cobertura_interface, inputs=poke_input, outputs=coverage_output)
 
