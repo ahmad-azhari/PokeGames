@@ -11,6 +11,7 @@ import requests
 from openai import OpenAI
 import gradio as gr
 import re
+from tools import recomendador_cobertura, analisis_uso
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
 DB_SQLITE = Path(__file__).resolve().parent.parent / 'embeddings' / 'chroma_db' / 'poke.db'
@@ -33,9 +34,16 @@ SYSTEM_PROMPT_BASE = (
 )
 
 SYSTEM_PROMPT_TOOL = SYSTEM_PROMPT_BASE + (
-    " Si necesitas ejecutar una herramienta para obtener datos (por ejemplo, buscar cobertura de debilidades), responde exactamente con una o varias líneas en el formato:\n"
+    " Si necesitas ejecutar una herramienta para obtener datos, responde exactamente con una o varias líneas en el formato:\n"
     "TOOL_CALL: Cobertura|<nombre_del_pokemon>\n"
-    "y NADA más. Si no necesitas la herramienta, responde directamente en español con la respuesta final."
+    "o\n"
+    "TOOL_CALL: Analisis|<nombre_del_pokemon>\n"
+    "y NADA más. Si no necesitas la herramienta, responde directamente en español con la respuesta final.\n\n"
+    "Herramientas disponibles:\n"
+    "- recomendador_cobertura(pokemon_name): devuelve una lista de Pokémon que cubren las debilidades del pokemon indicado. "
+    "Formato de llamada textual: TOOL_CALL: Cobertura|<nombre>\n"
+    "- analisis_uso(pokemon_name): devuelve análisis de uso (uso %, percentil y pokémon con uso cercano que comparte tipo). "
+    "Formato textual: TOOL_CALL: Analisis|<nombre>\n"
 )
 
 def normalize_for_api(name: str) -> str:
@@ -54,59 +62,6 @@ def _parse_types_field(v: str):
         except Exception:
             v = v[1:-1]
     return [t.strip().upper() for t in v.split(",") if t.strip()]
-
-# -------------------- TOOLS -------------------- #
-
-def recomendador_cobertura(pokemon_name: str, type_chart_csv: str):
-    df = pd.read_csv(POKEMON_CSV)
-    chart = pd.read_csv(type_chart_csv)
-
-    # Detectar nombres de columnas
-    col_attacker = next((c for c in chart.columns if c.lower() in ["attacker", "attacking_type"]), None)
-    col_defender = next((c for c in chart.columns if c.lower() in ["defender", "defending_type"]), None)
-    col_multiplier = next((c for c in chart.columns if c.lower() in ["multiplier", "effectiveness"]), None)
-
-    if not all([col_attacker, col_defender, col_multiplier]):
-        return "❌ No se reconocen las columnas del archivo de tipos."
-
-    # Mapeo de abreviaciones → nombres completos
-    type_map = {
-        "NOR": "NORMAL", "FIR": "FIRE", "WAT": "WATER", "ELE": "ELECTRIC", "GRA": "GRASS",
-        "ICE": "ICE", "FIG": "FIGHTING", "POI": "POISON", "GRO": "GROUND", "FLY": "FLYING",
-        "PSY": "PSYCHIC", "BUG": "BUG", "ROC": "ROCK", "GHO": "GHOST", "DRA": "DRAGON",
-        "DAR": "DARK", "STE": "STEEL", "FAI": "FAIRY"
-    }
-
-    # Normalizar tipos del CSV
-    chart[col_attacker] = chart[col_attacker].apply(lambda x: type_map.get(str(x).upper(), str(x).upper()))
-    chart[col_defender] = chart[col_defender].apply(lambda x: type_map.get(str(x).upper(), str(x).upper()))
-
-    poke = df[df["name"].str.lower() == pokemon_name.lower()]
-    if poke.empty:
-        return f"No se encontró {pokemon_name}."
-
-    poke_types = poke.iloc[0]["types"].replace(" ", "").upper().split(",")
-
-    # Encontrar tipos que le hacen x2 de daño
-    weaknesses = chart[
-        (chart[col_defender].isin(poke_types)) & (chart[col_multiplier] >= 2)
-    ][col_attacker].unique()
-
-    if len(weaknesses) == 0:
-        return f"{pokemon_name} no tiene debilidades claras en el gráfico de tipos."
-
-    # Buscar Pokémon que sean fuertes contra esas debilidades
-    counter_pokes = df[
-        df["types"].apply(lambda t: any(w in t.upper() for w in weaknesses))
-    ]
-    top = (
-        counter_pokes.sort_values("usage_pct", ascending=False)
-        .head(5)["name"]
-        .tolist()
-    )
-
-    return f"💪 Para cubrir las debilidades de {pokemon_name} ({', '.join(poke_types)}), considera: {', '.join(top)}"
-
 
 # -------------------- FUNCIONES SHOWDOWN -------------------- #
 
@@ -259,61 +214,90 @@ def generate_questions():
 def start_gradio():
     theme = gr.themes.Soft()
 
-    # Tool: recomendador de cobertura
+    # Tool dispatcher (ahora maneja varias tools)
     def ejecutar_tool(nombre_tool, argumento):
-        if nombre_tool == "recomendador_cobertura":
+        nombre = (nombre_tool or "").lower()
+        # Recomendador de coberturas
+        if nombre in ("recomendador_cobertura", "cobertura", "coberturas"):
             if not argumento:
                 return "❌ Debes indicar un Pokémon."
-            return recomendador_cobertura(argumento, ROOT / "scraping" / "types.csv")
-        return f"❌ La herramienta '{nombre_tool}' no está implementada."
+            return recomendador_cobertura(argumento, str(ROOT / "scraping" / "types.csv"))
+        # Análisis de uso (acepta varias variantes de nombre)
+        if nombre in ("analisis_uso", "analisis", "análisis", "reemplazo", "alternativa", "opcion", "opción", "sustituto", "sustituir"):
+            if not argumento:
+                return "❌ Debes indicar un Pokémon."
+            return analisis_uso(argumento)
 
+
+    # metadata para que el modelo distinga tools
+    cobertura_function = {
+        "name": "recomendador_cobertura",
+        "description": "Recomienda Pokémon para cubrir las debilidades de uno dado. Parámetros: {\"pokemon_name\": \"Charizard\"}",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "pokemon_name": {"type": "string", "description": "Nombre del Pokémon (ej: Charizard)"},
+            },
+            "required": ["pokemon_name"],
+            "additionalProperties": False
+        }
+    }
+    analisis_function = {
+            "name": "analisis_uso",
+            "description": "Devuelve un análisis de uso para un Pokémon (uso %, percentil y Pokémon que comparte tipo con uso más cercano).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pokemon_name": {"type": "string", "description": "Nombre del Pokémon (ej: Charizard)"}
+                },
+                "required": ["pokemon_name"],
+                "additionalProperties": False
+            }
+    }
+
+    tools_metadata = [cobertura_function, analisis_function]
 
     def ask_model(q):
         if not q:
             return "❌ Escribe una pregunta primero."
 
+        # Intercepción robusta: si la pregunta contiene pistas de "reemplazo/alternativa",
+        # buscamos un nombre de Pokémon en la pregunta y ejecutamos analisis_uso directamente.
+        q_lc = (q or "").lower()
+        trigger_words = ["reemplazo", "alternativa", "otra opción", "sustituto", "sustituir", "opción"]
+        if any(w in q_lc for w in trigger_words):
+            try:
+                df_names = pd.read_csv(POKEMON_CSV, dtype=str)["name"].dropna().astype(str).tolist()
+                # buscar primer nombre que aparezca en la consulta (word-boundary)
+                for nm in df_names:
+                    if re.search(r"\b" + re.escape(nm.lower()) + r"\b", q_lc):
+                        tool_result = ejecutar_tool("analisis_uso", nm)
+                        return {tool_result}
+            except Exception:
+                # si falla la búsqueda/CSV, seguimos con el flujo normal del LLM
+                pass
+
         try:
-            # --- Construcción del contexto y prompt ---
             context = _build_context_from_csv()
             system_prompt = SYSTEM_PROMPT_TOOL
-
             user_message = f"Contexto:\n{context}\n\nPregunta: {q}"
 
-            # --- Tool nativa (solo una) ---
-            cobertura_function = {
-                "name": "recomendador_cobertura",
-                "description": "Recomienda Pokémon para cubrir debilidades de uno dado.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "pokemon_name": {
-                            "type": "string",
-                            "description": "Nombre del Pokémon (ej: Charizard)"
-                        }
-                    },
-                    "required": ["pokemon_name"]
-                }
-            }
-
-            tools = [{"type": "function", "function": cobertura_function}]
-
-            # --- Llamada inicial al modelo ---
+            # --- LLAMADA AL MODELO (sin 'tools' porque la API que usas no lo admite) ---
             resp = openai.chat.completions.create(
                 model=MODEL,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_message}
-                ],
-                tools=tools
+                ]
+                # removed tools=tools_metadata — not supported by this backend
             )
 
             msg = resp.choices[0].message
             content = getattr(msg, "content", "") or ""
             tool_calls = getattr(msg, "tool_calls", []) or []
-
             executed_tools = []
 
-            # --- 1) Si el SDK devuelve tool_calls estructurados ---
+            # procesar llamadas estructuradas (SDK)
             if tool_calls:
                 for call in tool_calls:
                     fn = call.function
@@ -324,50 +308,48 @@ def start_gradio():
                         except Exception:
                             args = {}
                     fn_name = getattr(fn, "name", None)
-                    tool_out = ejecutar_tool(fn_name, args.get("pokemon_name"))
+                    # argumento flexible: pokemon_name o name
+                    arg = args.get("pokemon_name") or args.get("name") or ""
+                    tool_out = ejecutar_tool(fn_name, arg)
                     executed_tools.append((fn_name, tool_out))
 
-            # --- 2) Si el modelo devolvió llamadas en texto (TOOL_CALL: Cobertura|Name) ---
+            # fallback textual: TOOL_CALL: Cobertura|Name or TOOL_CALL: PokeAPI|Name
             if not executed_tools:
-                # buscar patrones tipo: TOOL_CALL: Cobertura|Lokix (puede haber varias líneas)
-                text_matches = re.findall(r"TOOL_CALL:\s*Cobertura\|(.+)", content, flags=re.IGNORECASE)
-                if text_matches:
-                    for raw in text_matches:
-                        name = raw.strip().splitlines()[0].strip()
-                        if name:
-                            tool_out = ejecutar_tool("recomendador_cobertura", name)
-                            executed_tools.append(("recomendador_cobertura", tool_out))
+                text_matches_cov = re.findall(r"TOOL_CALL:\s*Cobertura\|(.+)", content, flags=re.IGNORECASE)
+                text_matches_analisis = re.findall(r"TOOL_CALL:\s*(?:Analisis|An[aí]lisis)\|(.+)", content, flags=re.IGNORECASE)
+                for raw in text_matches_cov:
+                    name = raw.strip().splitlines()[0].strip()
+                    if name:
+                        tool_out = ejecutar_tool("recomendador_cobertura", name)
+                        executed_tools.append(("recomendador_cobertura", tool_out))
+                for raw in text_matches_analisis:
+                    name = raw.strip().splitlines()[0].strip()
+                    if name:
+                        tool_out = ejecutar_tool("analisis_uso", name)
+                        executed_tools.append(("analisis_uso", tool_out))
 
-            # --- Si se ejecutaron tools, hacer segunda llamada para integrar resultados ---
             if executed_tools:
+                # limpiar posibles TOOL_CALL del assistant antes de reinyectar
+                assistant_content = content or ""
+                assistant_content_clean = re.sub(r"(?im)^\s*TOOL_CALL:.*(?:\r?\n)?", "", assistant_content).strip()
+
                 follow_messages = [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_message},
-                    {"role": "assistant", "content": content}
+                    {"role": "assistant", "content": assistant_content_clean}
                 ]
                 for name, result in executed_tools:
-                    follow_messages.append({
-                        "role": "system",
-                        "content": f"Resultado de {name}: {result}"
-                    })
+                    # devolver output de la tool como role "tool" o system
+                    follow_messages.append({"role": "system", "content": f"Resultado de {name}: {result}"})
 
-                follow_messages.append({
-                    "role": "user",
-                    "content": "Usa la información anterior para responder la pregunta original."
-                })
-
+                follow_messages.append({"role": "user", "content": "Usa la información anterior para responder la pregunta original."})
                 resp2 = openai.chat.completions.create(model=MODEL, messages=follow_messages)
                 return resp2.choices[0].message.content
 
-            # --- Si no se usó ninguna tool ---
             return content or "No se obtuvo respuesta."
 
         except Exception as e:
             return f"⚠️ Error LLM: {e}"
-
-    # Interfaz secundaria (tool directa)
-    def cobertura_interface(pokemon_name):
-        return ejecutar_tool("recomendador_cobertura", pokemon_name)
 
     # ---- Interfaz Gradio ----
     with gr.Blocks(title="PokeDown", theme=theme) as demo:
@@ -379,16 +361,9 @@ def start_gradio():
             output = gr.Textbox(label="Respuesta", lines=10)
             gr.Button("Preguntar").click(ask_model, inputs=question, outputs=output)
 
-        with gr.Tab("🛡️ Cobertura de debilidades"):
-            poke_input = gr.Textbox(label="Nombre del Pokémon", placeholder="Ej: Charizard", lines=2)
-            coverage_output = gr.Textbox(label="Pokémon recomendados", lines=5)
-            gr.Button("Recomendar cobertura").click(cobertura_interface, inputs=poke_input, outputs=coverage_output)
-
     demo.launch(server_name="127.0.0.1", server_port=None, prevent_thread_lock=True)
 
-
     
-
 
 # -------------------- RUTAS FLASK -------------------- #
 @app.route('/showdown.html')
