@@ -10,11 +10,11 @@ import torch
 from PIL import Image
 from transformers import AutoProcessor, AutoModelForZeroShotImageClassification
 
-# --- 1. CONFIGURACIÓN INICIAL ---
+# --- CONFIGURACIÓN INICIAL ---
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 POKEMON_LOGO_URL = "https://raw.githubusercontent.com/PokeAPI/media/master/logo/pokeapi_256.png"
 
-# --- 2. LÓGICA DE IDENTIFICACIÓN (¡LOCAL!) ---
+# ---LÓGICA DE IDENTIFICACIÓN ---
 MODEL_ID = "openai/clip-vit-large-patch14"
 
 # --- Cargamos la lista COMPLETA desde el CSV ---
@@ -35,7 +35,7 @@ def load_pokemon_names_from_csv():
         return ["Pikachu", "Charmander", "Bulbasaur", "No es un Pokémon"] # Fallback
 
 CANDIDATE_LABELS = load_pokemon_names_from_csv()
-# -----------------------
+# ----------------------- CANDIDATOS -----------------------
 
 # --- Cargamos el modelo CLIP en la memoria ---
 try:
@@ -87,14 +87,10 @@ def identify_pokemon(image_path, top_n=3):
         logging.error(f"Error durante la inferencia local con CLIP: {e}")
         return f"Hubo un problema al procesar la imagen localmente: {e}"
 
-# --- 3. CREACIÓN DE LA INTERFAZ CON GRADIO ---
+# CREACIÓN DE LA INTERFAZ CON GRADIO ---
 
 if __name__ == "__main__":
 
-    # --- ¡CAMBIO 1! Eliminamos el bloque custom_css ---
-
-    # --- CSS Mínimo para el output ---
-   # --- CSS Mínimo para el output ---
   # --- CSS Mínimo para el output ---
     minimal_css = """
     /* Container styling */
@@ -122,7 +118,6 @@ if __name__ == "__main__":
         example_images = []
         logging.warning("No se pudieron cargar las imágenes de ejemplo.")
 
-    # --- ¡CAMBIO 2! Usamos css=minimal_css ---
     with gr.Blocks(css=minimal_css, title="Poké-Identifier (Local)", theme=gr.themes.Soft()) as demo:
         gr.HTML(
             f'<div id="title_container"><img id="pokemon_logo" src="{POKEMON_LOGO_URL}" alt="Pokémon Logo"><h1>Poké-Identifier 📸 (Versión Local)</h1></div>'
@@ -132,12 +127,10 @@ if __name__ == "__main__":
         )
         with gr.Row():
             image_input = gr.Image(type="filepath", label="Sube una imagen de un Pokémon")
-            # Apuntamos al ID correcto para el CSS
             text_output = gr.Markdown(elem_id="output_text")
         submit_btn = gr.Button("Identificar")
         if example_images:
             gr.Examples(examples=example_images, inputs=image_input, label="Imágenes de Ejemplo")
-
         submit_btn.click(fn=identify_pokemon, inputs=image_input, outputs=text_output)
 
     allowed_paths = []
