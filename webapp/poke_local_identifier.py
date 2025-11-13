@@ -4,18 +4,13 @@ import logging
 import time 
 from pathlib import Path
 import pandas as pd
-
-# --- Importamos las librerías necesarias ---
 import torch
 from PIL import Image
 from transformers import AutoProcessor, AutoModelForZeroShotImageClassification, pipeline 
 
-# --- CONFIGURACIÓN DE LOGGING Y CONSTANTES ---
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 POKEMON_LOGO_URL = "https://raw.githubusercontent.com/PokeAPI/media/master/logo/pokeapi_256.png"
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-
-# --- CONFIGURACIÓN DE MODELOS (Cuatro Tareas de IA) ---
 CLIP_MODEL_ID = "openai/clip-vit-large-patch14"
 ES_TO_EN_MODEL_ID = "Helsinki-NLP/opus-mt-es-en" 
 VQA_MODEL_ID = "dandelin/vilt-b32-finetuned-vqa" 
@@ -24,28 +19,22 @@ EN_TO_ES_MODEL_ID = "Helsinki-NLP/opus-mt-en-es"
 POKEMON_DF = None
 CANDIDATE_LABELS_NAMES = []
 
-# --- FUNCIÓN AUXILIAR PARA EVITAR EL INDEXERROR ---
 def safe_get_time_value(status_string):
     """Extrae el tiempo o devuelve el error si no encuentra el delimitador."""
     try:
-        # Intentamos dividir por el patrón exacto.
         return status_string.split(': ')[1]
     except IndexError:
-        # Si falla, devolvemos el error completo.
         return status_string
 
-# --- FUNCIÓN AUXILIAR PARA DETECTAR PREGUNTAS FÁCTICAS ---
 def is_factual_question(question_es):
     """Comprueba si la pregunta busca información directamente disponible en el CSV (tipo/poderes)."""
     if not question_es:
         return False
-    # Palabras clave en español que buscan información factual
     keywords = ["poderes", "tipo", "tipos", "habilidad", "habilidades", "evolución", "número"]
     q_lower = question_es.lower()
     return any(k in q_lower for k in keywords)
 
 
-# --- CARGA DE DATOS Y ETIQUETAS ---
 def load_pokemon_data():
     global POKEMON_DF, CANDIDATE_LABELS_NAMES
     try:
@@ -68,8 +57,6 @@ def load_pokemon_data():
 
 load_pokemon_data()
 
-
-# --- RECUPERACIÓN DE DATOS (NO-IA) ---
 def get_pokemon_types(pokemon_name):
     """Busca el tipo(s) de Pokémon en el DataFrame cargado."""
     global POKEMON_DF
@@ -80,21 +67,16 @@ def get_pokemon_types(pokemon_name):
     
     if not match.empty:
         types_str = match['types'].iloc[0]
-        # Devolvemos una cadena limpia para la respuesta
         return types_str.replace(',', ' / ')
     else:
         return "Desconocido (No encontrado en el CSV)."
 
-
-# --- CARGA DE MODELOS (Manteniendo la estructura) ---
 clip_processor, clip_model, vqa_pipeline, translator_en_es, translator_es_en = None, None, None, None, None
 
 try:
-    # Tarea 1: CLIP
     clip_processor = AutoProcessor.from_pretrained(CLIP_MODEL_ID)
     clip_model = AutoModelForZeroShotImageClassification.from_pretrained(CLIP_MODEL_ID).to(DEVICE)
-    
-    # Tarea 3: Visual Question Answering (VQA)
+
     vqa_pipeline = pipeline(
         "visual-question-answering",
         model=VQA_MODEL_ID,
@@ -120,8 +102,6 @@ except Exception as e:
     logging.error(f"Error al cargar un modelo: {e}")
 
 
-# --- TAREAS DE IA ---
-# Las funciones de traducción y VQA se mantienen como en la última corrección.
 def translate_es_to_en(text_es):
     if not translator_es_en:
         return "Error: Translation ES->EN model not available.", "Modelo de traducción ES->EN no disponible." 
@@ -163,7 +143,6 @@ def translate_en_to_es(text_en):
 
 def identify_pokemon_name(image_path):
     """Paso 1: Identifica el Pokémon y almacena el estado."""
-    # ... (Lógica de CLIP) ...
     start_time = time.time()
     
     if not clip_model or not clip_processor:
@@ -222,11 +201,7 @@ def answer_question(current_state, question_es):
     if not question_es or not question_es.strip():
         return "Por favor, introduce una pregunta en español.", ""
     
-    # -------------------------------------------------------------
-    # NUEVA LÓGICA DE PRIORIZACIÓN FÁCTICA
-    # -------------------------------------------------------------
     if is_factual_question(question_es):
-        # Si la pregunta es sobre Tipo/Poder/Habilidad, usamos el CSV (Factual)
         factual_answer_types = get_pokemon_types(pokemon_name)
         
         output_lines = []
@@ -248,28 +223,17 @@ def answer_question(current_state, question_es):
         
         return "\n".join(output_lines)
     
-    # -------------------------------------------------------------
-    # LÓGICA DE VQA (PARA PREGUNTAS VISUALES: color, forma, fondo)
-    # -------------------------------------------------------------
-    
     try:
         image = Image.open(image_path)
     except Exception as e:
         return f"Error al leer la imagen almacenada: {e}", ""
 
-    # --- Tarea 2: Traducción ES -> EN (Pregunta) ---
     question_en, trans_es_en_status = translate_es_to_en(question_es)
-    
-    # --- Tarea 3: Respuesta Visual a Preguntas (VQA) ---
     vqa_answer_en, vqa_status = perform_vqa(image, question_en)
-    
-    # --- Tarea 4: Traducción EN -> ES (Respuesta) ---
     translated_answer_es, trans_en_es_status = translate_en_to_es(vqa_answer_en)
-    
     end_total_time = time.time()
     total_processing_time = end_total_time - start_total_time
-    
-    # --- Formato de Salida ---
+
     output_lines = []
     
     output_lines.append(f"--- PREGUNTA Y RESPUESTA (MODO VISUAL - VQA Y TRADUCCIÓN) ---")
@@ -346,7 +310,6 @@ if __name__ == "__main__":
                 outputs=final_output
             )
 
-        # Conexión del Paso 1: Identifica y actualiza el estado (Muestra el Paso 2)
         identify_btn.click(
             fn=identify_pokemon_name, 
             inputs=image_input, 
