@@ -83,14 +83,12 @@ try:
         device=0 if DEVICE == "cuda" else -1
     )
     
-    # Tarea 4: Traducción EN -> ES
     translator_en_es = pipeline(
         "translation",
         model=EN_TO_ES_MODEL_ID,
         device=0 if DEVICE == "cuda" else -1
     )
     
-    # Tarea 2: Traducción ES -> EN
     translator_es_en = pipeline(
         "translation",
         model=ES_TO_EN_MODEL_ID,
@@ -155,7 +153,6 @@ def identify_pokemon_name(image_path):
     except Exception as e:
         return f"Error al leer la imagen: {e}", gr.update(visible=False), None
 
-    # Tarea 1: Clasificación de Imagen (CLIP)
     inputs_name = clip_processor(
         text=CANDIDATE_LABELS_NAMES, images=image, return_tensors="pt",
         padding=True, truncation=True
@@ -292,8 +289,6 @@ if __name__ == "__main__":
         if example_images:
             gr.Examples(examples=example_images, inputs=image_input, label="Imágenes de Ejemplo")
             
-        
-        # --- SECCIÓN 2: PREGUNTA Y RESPUESTA (CSV o VQA) ---
         with gr.Group(visible=False) as question_group: 
             gr.Markdown("## 💬 Paso 2: Pregunta y Obtén Respuesta")
             gr.Markdown("**Modo de Prioridad:** Si la pregunta es sobre el **tipo/poder**, se usa el **CSV** (Fáctico). Si es sobre **apariencia**, se usa **VQA** (Visual).")
