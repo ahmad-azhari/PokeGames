@@ -1,7 +1,0 @@
-flask
-pandas
-playwright
-sentence-transformers
-requests
-chromadb
-gradio
