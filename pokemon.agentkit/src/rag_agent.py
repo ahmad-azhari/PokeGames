@@ -1,29 +1,31 @@
 import os
+from dotenv import load_dotenv
 from typing import Optional
 
-from langchain_openai import ChatOpenAI
+import google.generativeai as genai
 from langchain_community.vectorstores import Chroma
-from langchain.chains import RetrievalQA
 
 from prompts import RAG_QA_PROMPT
 from embeddings import get_embeddings
 
 
 class RAGAgent:
-	"""Simple Retrieval-Augmented Generation agent using a persisted Chroma store."""
+	"""RAG agent using Chroma for retrieval and Gemini (Google AI) for generation."""
 
 	def __init__(
 		self,
 		persist_directory: str = os.path.join("data", "chroma"),
-		embedding_model: str = "text-embedding-3-small",
-		model: str = "gpt-4o-mini",
+		embedding_model: str = "text-embedding-004",
+		model: str = "gemini-1.5-flash-latest",
 		temperature: float = 0.2,
 		api_key: Optional[str] = None,
 	):
-		key = api_key or os.getenv("OPENAI_API_KEY")
+		load_dotenv()
+		key = api_key or os.getenv("GOOGLE_API_KEY")
 		if not key:
-			raise RuntimeError("OPENAI_API_KEY not set. Configure it in your environment.")
+			raise RuntimeError("GOOGLE_API_KEY not set. Configure it in your environment.")
 
+		# Embeddings + vector store
 		self.embeddings = get_embeddings(model=embedding_model, api_key=key)
 		self.vs = Chroma(
 			embedding_function=self.embeddings,
@@ -31,23 +33,25 @@ class RAGAgent:
 			collection_name="pokemon-knowledge",
 		)
 
-		self.llm = ChatOpenAI(model=model, temperature=temperature, api_key=key)
-		self.retriever = self.vs.as_retriever(search_kwargs={"k": 4})
-
-		self.chain = RetrievalQA.from_chain_type(
-			llm=self.llm,
-			retriever=self.retriever,
-			chain_type="stuff",
-			chain_type_kwargs={"prompt": RAG_QA_PROMPT},
-			return_source_documents=True,
-		)
+		# Configure Gemini model
+		genai.configure(api_key=key)
+		# Prefer latest alias for better availability
+		self.model = genai.GenerativeModel(model)
+		self.temperature = temperature
 
 	def ask(self, question: str) -> dict:
-		"""Query the knowledge base. Returns dict with 'result' and 'sources'."""
-		out = self.chain.invoke({"query": question})
+		# Retrieve context
+		retriever = self.vs.as_retriever(search_kwargs={"k": 4})
+		docs = retriever.invoke(question)
+		context = "\n\n".join([d.page_content for d in docs])
+
+		prompt_text = RAG_QA_PROMPT.format(context=context, question=question)
+		resp = self.model.generate_content(prompt_text)
+		answer = getattr(resp, "text", "")
+
 		sources = [
 			{"metadata": d.metadata, "snippet": (d.page_content[:300] + ("..." if len(d.page_content) > 300 else ""))}
-			for d in out.get("source_documents", [])
+			for d in docs
 		]
-		return {"answer": out.get("result", ""), "sources": sources}
+		return {"answer": answer, "sources": sources}
 

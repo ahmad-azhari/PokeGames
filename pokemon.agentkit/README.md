@@ -18,6 +18,14 @@ pip install -r requirements.txt
 
 Coloca PDFs en `data/` (por ejemplo: `National Pokedex 2024.xlsx - NACIONAL.pdf`). Luego:
 
+Usa un archivo `.env` en la carpeta `pokemon.agentkit/` con:
+
+```
+GOOGLE_API_KEY=tu_api_key_de_google_ai_studio
+```
+
+Luego ejecuta:
+
 ```powershell
 python .\src\ingest.py
 ```

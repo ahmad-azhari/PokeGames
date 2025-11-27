@@ -1,8 +1,9 @@
 import os
+from dotenv import load_dotenv
 from dataclasses import dataclass
 from typing import Dict, Optional
 
-from langchain_openai import ChatOpenAI
+import google.generativeai as genai
 
 from rag_agent import RAGAgent
 from agents.investigator import Investigator
@@ -27,17 +28,19 @@ class Orchestrator:
 
 	def __init__(
 		self,
-		model: str = "gpt-4o-mini",
+		model: str = "gemini-1.5-flash-latest",
 		temperature: float = 0.3,
-		embedding_model: str = "text-embedding-3-small",
+		embedding_model: str = "text-embedding-004",
 		persist_directory: str = os.path.join("data", "chroma"),
 		api_key: Optional[str] = None,
 	):
-		key = api_key or os.getenv("OPENAI_API_KEY")
+		load_dotenv()
+		key = api_key or os.getenv("GOOGLE_API_KEY")
 		if not key:
-			raise RuntimeError("OPENAI_API_KEY not set. Configure it in your environment.")
+			raise RuntimeError("GOOGLE_API_KEY not set. Configure it in your environment.")
 
-		self.llm = ChatOpenAI(model=model, temperature=temperature, api_key=key)
+		genai.configure(api_key=key)
+		gemini = genai.GenerativeModel(model)
 		self.rag = RAGAgent(
 			persist_directory=persist_directory,
 			embedding_model=embedding_model,
@@ -46,8 +49,8 @@ class Orchestrator:
 			api_key=key,
 		)
 		self.investigator = Investigator(self.rag)
-		self.writter = Writter(self.llm)
-		self.critic = Critic(self.llm)
+		self.writter = Writter(gemini)
+		self.critic = Critic(gemini)
 
 	def run(self, topic: str, style: str = "informative and concise", goals: str = "Summarize key facts") -> WorkflowResult:
 		research = self.investigator.research(topic=topic, goals=goals)
