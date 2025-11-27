@@ -1,34 +1,23 @@
 from typing import Optional, Any
+import re
 
-from prompts import WRITER_PROMPT
+from agents.prompts import WRITER_PROMPT
 
-# Intentar soporte a distintos clientes (Gemini genai o OpenAI SDK)
+# Intentar soporte a Gemini (genai)
 try:
     import google.generativeai as genai
 except Exception:
     genai = None
 
-try:
-    from openai import OpenAI
-except Exception:
-    OpenAI = None
-
-
 class Writter:
     """
     Wrapper minimal para la capa de redacción usada por orchestrator.
     Métodos esperados: draft(topic, style, research_notes) y revise(topic, style, draft, critique).
-    Acepta un cliente tipo Gemini (genai.GenerativeModel) o un cliente OpenAI().
+    Soporta únicamente cliente Gemini (genai.GenerativeModel).
     """
 
     def __init__(self, client: Optional[Any] = None):
-        # client puede ser el objeto gemini (genai.GenerativeModel) pasado por Orchestrator,
-        # o None -> se intentará usar OpenAI() si está disponible.
-        if client is None and OpenAI is not None:
-            try:
-                client = OpenAI()
-            except Exception:
-                client = None
+        # client debe ser el objeto gemini (genai.GenerativeModel) pasado por Orchestrator.
         self.client = client
 
     def _render_prompt(self, **kwargs) -> str:
@@ -43,7 +32,7 @@ class Writter:
 
     def _call_model(self, prompt: str) -> str:
         if self.client is None:
-            raise RuntimeError("No model client available for Writter (provide Gemini client or install OpenAI).")
+            raise RuntimeError("No model client available for Writter (provide Gemini client).")
 
         # Gemini (genai) style
         if genai is not None and hasattr(self.client, "generate_content"):
@@ -52,31 +41,11 @@ class Writter:
                 # genai response puede exponer texto en distintos atributos
                 text = getattr(resp, "text", None)
                 if not text and hasattr(resp, "candidates"):
-                    # candidate-based responses
                     cand = resp.candidates[0] if resp.candidates else None
                     text = getattr(cand, "content", getattr(cand, "text", None)) if cand else None
                 return text or str(resp)
             except Exception:
                 pass
-
-        # OpenAI SDK style (openai.OpenAI)
-        if OpenAI is not None and isinstance(self.client, OpenAI) or hasattr(self.client, "chat"):
-            try:
-                resp = self.client.chat.completions.create(
-                    model="gpt-4o-mini",
-                    messages=[{"role": "user", "content": prompt}],
-                )
-                return resp.choices[0].message.content
-            except Exception:
-                # algunos wrappers devuelven directamente string
-                try:
-                    out = self.client(prompt)
-                    if isinstance(out, str):
-                        return out
-                    if hasattr(out, "text"):
-                        return out.text
-                except Exception:
-                    pass
 
         # Último recurso: intentar llamar al cliente como función
         try:
@@ -99,5 +68,37 @@ class Writter:
         return self._call_model(prompt)
 
     def revise(self, topic: str, style: str, draft: str, critique: str) -> str:
-        prompt = self._render_prompt(topic=topic, style=style, draft=draft, critique=critique)
-        return self._call_model(prompt)
+        # Construir prompt que fuerce salida en un bloque y sin explicaciones (instrucciones en español)
+        base = self._render_prompt(topic=topic, style=style, draft=draft, critique=critique)
+        prompt = (
+            f"{base}\n\n"
+            "INSTRUCCIONES PARA EL MODELO:\n"
+            "- Revisa el BORRADOR según la CRÍTICA.\n"
+            "- DEVUELVE SOLO EL TEXTO DEL BORRADOR REVISADO.\n"
+            "- NO incluyas explicaciones, disculpas, confirmaciones ni meta-comentarios.\n"
+            "- Rodea el borrador revisado con marcadores: <<<REVISADO>>> al inicio y <<<FIN>>> al final.\n"
+            "\nResponde únicamente con los marcadores y el texto revisado entre ellos."
+        )
+
+        resp_text = self._call_model(prompt) or ""
+
+        # Extraer contenido entre marcadores en español
+        m = re.search(r"<<<REVISADO>>>(.*?)<<<FIN>>>", resp_text, flags=re.S | re.I)
+        if m:
+            revised = m.group(1).strip()
+            return revised
+
+        # Fallback: eliminar saludos/agradecimientos comunes al inicio y devolver el resto
+        cleaned = re.sub(
+            r"^\s*(Gracias(?: por)?[^\n]*[\.\!]?|¡Excelente revisión!.*?[\.\!]|Thank you[^\n]*[\.\!]?|I appreciate[^\n]*[\.\!]?)(\s+)",
+            "",
+            resp_text.strip(),
+            flags=re.I | re.S,
+        )
+        # Intentar encontrar secciones marcadas alternativas
+        m2 = re.search(r"(?:---\s*REVISADO\s*---|REVISADO:)(.*)", cleaned, flags=re.S | re.I)
+        if m2:
+            return m2.group(1).strip()
+
+        # Último recurso: devolver todo el texto limpio
+        return cleaned

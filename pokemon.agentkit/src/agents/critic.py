@@ -1,6 +1,6 @@
 import google.generativeai as genai
 
-from prompts import CRITIC_PROMPT
+from agents.prompts import CRITIC_PROMPT
 
 
 class Critic:

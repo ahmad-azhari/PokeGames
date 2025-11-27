@@ -5,7 +5,7 @@ from typing import Optional
 import google.generativeai as genai
 from langchain_chroma import Chroma
 
-from prompts import RAG_QA_PROMPT
+from agents.prompts import RAG_QA_PROMPT
 from embeddings import get_embeddings
 
 

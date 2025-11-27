@@ -2,7 +2,7 @@ from typing import Dict
 
 import google.generativeai as genai
 
-from prompts import INVESTIGATOR_PROMPT
+from agents.prompts import INVESTIGATOR_PROMPT
 from rag_agent import RAGAgent
 
 

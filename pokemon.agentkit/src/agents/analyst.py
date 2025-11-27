@@ -1,4 +1,4 @@
-from prompts import analyst_prompt
+from agents.prompts import analyst_prompt
 from openai import OpenAI
 
 class AnalystAgent:
