@@ -28,7 +28,7 @@ class Orchestrator:
 
 	def __init__(
 		self,
-		model: str = "gemini-1.5-flash-latest",
+		model: str = "gemini-2.0-flash",   # versión estable que sí existe
 		temperature: float = 0.3,
 		embedding_model: str = "text-embedding-004",
 		persist_directory: str = os.path.join("data", "chroma"),
