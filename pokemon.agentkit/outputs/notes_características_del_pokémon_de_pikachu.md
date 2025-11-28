@@ -1,0 +1,4 @@
+*   **Tipo:** Pikachu (#25) es un Pokémon de tipo Eléctrico de la primera generación (Evidencia: "Pikachu (#25) es un Pokémon de tipo Eléctrico de la primera generación").
+*   **Habilidades:** Posee la habilidad Static, con Lightningrod como su habilidad oculta (Evidencia: "Tiene la habilidad Static y su habilidad oculta es Lightningrod").
+*   **Estadísticas Base:** Sus estadísticas son HP 35, Ataque 55, Defensa 40, Ataque Especial 50, Defensa Especial 50, y Velocidad 90 (Evidencia: "Sus estadísticas son: HP 35, Ataque 55, Defensa 40, Ataque Especial 50, Defensa Especial 50, y Velocidad 90").
+*   **Número en la Pokédex:** Está en el puesto #25 de la Pokédex de Kanto (Evidencia: "Está en el puesto #25 de la Pokédex de Kanto").

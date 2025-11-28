@@ -107,3 +107,22 @@ class Orchestrator:
             final_draft=state.final_draft,
             log=state.to_log(),
         )
+
+def __init__(
+        self,
+    ):     
+        self.rag = RAGAgent(
+            # ... parámetros de RAG
+            api_key=key,
+        )
+        # Esto sigue igual: el Investigator se instancia con el RAG base
+        # Pero ahora, Investigator *crea su propio modelo* con las tools inyectadas.
+        self.investigator = Investigator(self.rag)
+        # Otros agentes (Writter, Critic) pueden seguir usando el self.gemini base si no necesitan las tools
+        self.writter = Writter(self.gemini)
+        self.critic = Critic(self.gemini)
+        self.rag = RAGAgent(...)
+        self.investigator = Investigator(self.rag)
+        self.writter = Writter(self.gemini)
+        self.critic = Critic(self.gemini)       
+        self.analyst = AnalystAgent(api_key=key, model=model)
