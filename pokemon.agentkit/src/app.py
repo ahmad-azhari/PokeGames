@@ -36,4 +36,3 @@ with gr.Blocks() as demo:
     btn.click(fn=ejecutar, inputs=[topic, style, goals], outputs=[out1, out2, out3, out4, out5])
 
 demo.launch()
-
