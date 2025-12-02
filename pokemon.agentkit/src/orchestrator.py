@@ -60,8 +60,7 @@ class Orchestrator:
         if not inspect.isawaitable(awaitable_or_value):
             return awaitable_or_value
 
-        # Nota: usamos asyncio.run para ejecutar la coroutine desde contexto sin bucle async.
-        # Si tu aplicación ya corre dentro de un event loop, considera convertir todo a async.
+        # asyncio.run para ejecutar la coroutine desde contexto sin bucle async.
         return asyncio.run(awaitable_or_value)
 
     def run(
@@ -108,7 +107,7 @@ class Orchestrator:
                     style=style,
                     draft=initial_draft,
                     critique=critique,
-                    research_notes=state.research_notes,  # <-- aquí se añade la variable que faltaba
+                    research_notes=state.research_notes, 
                 )
             )
             state.add("Escritor", "Revisión aplicada al borrador final.")
@@ -131,10 +130,7 @@ def __init__(
             # ... parámetros de RAG
             api_key=key,
         )
-        # Esto sigue igual: el Investigator se instancia con el RAG base
-        # Pero ahora, Investigator *crea su propio modelo* con las tools inyectadas.
         self.investigator = Investigator(self.rag)
-        # Otros agentes (Writter, Critic) pueden seguir usando el self.gemini base si no necesitan las tools
         self.writter = Writter(self.gemini)
         self.critic = Critic(self.gemini)
         self.rag = RAGAgent(...)
