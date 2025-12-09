@@ -1,10 +1,10 @@
 import os
+import google.generativeai as genai
+import asyncio # AGREGADO: Necesario para usar asyncio.sleep
+
 from dotenv import load_dotenv
 from dataclasses import dataclass
 from typing import Optional
-
-import google.generativeai as genai
-
 from shared_state import SharedState
 from rag_agent import RAGAgent
 from agentes.investigator import Investigator
@@ -15,7 +15,7 @@ from agentes.critic import Critic
 @dataclass
 class WorkflowResult:
     topic: str
-    research_notes: str
+    notes: str
     initial_draft: str
     critique: str
     final_draft: str
@@ -23,10 +23,6 @@ class WorkflowResult:
 
 
 class Orchestrator:
-    """
-    Multi-agent orchestrator with shared state & message passing.
-    """
-
     def __init__(
         self,
         model: str = "gemini-2.5-flash",
@@ -54,13 +50,11 @@ class Orchestrator:
         self.critic = Critic(model_name=model, key=key)
 
     def run_maybe(self, awaitable_or_value):
-        """Ejecuta un awaitable si corresponde, o devuelve el valor tal cual."""
-        import asyncio, inspect
+        import inspect
 
         if not inspect.isawaitable(awaitable_or_value):
             return awaitable_or_value
 
-        # asyncio.run para ejecutar la coroutine desde contexto sin bucle async.
         return asyncio.run(awaitable_or_value)
 
     def run(
@@ -69,14 +63,16 @@ class Orchestrator:
         style: str = "informative and concise",
         goals: str = "Summarize key facts",
     ) -> WorkflowResult:
-        """Orquesta los agentes: Investigator -> Writter -> Critic -> revisión final."""
         state = SharedState(topic=topic)
 
         # --- INVESTIGATOR ---
         state.add("Sistema", "Iniciando investigación...")
         research = self.run_maybe(self.investigator.research(topic=topic, goals=goals))
-        state.research_notes = research["notes"]
+        state.notes = research["notes"]
         state.add("Investigador", "Investigación completada.")
+
+        # CORRECCIÓN 1A: Pausa para Rate Limit
+        self.run_maybe(asyncio.sleep(60))
 
         # --- WRITTER ---
         state.add("Sistema", "Generando primer borrador...")
@@ -84,17 +80,25 @@ class Orchestrator:
             self.writter.draft(
                 topic=topic,
                 style=style,
-                research_notes=state.research_notes,
+                notes=state.notes,
             )
         )
         state.initial_draft = initial_draft
         state.add("Escritor", "Primer borrador generado.")
 
+        # CORRECCIÓN 1B: Pausa para Rate Limit
+        self.run_maybe(asyncio.sleep(60))
+
         # --- CRITIC ---
         state.add("Sistema", "Analizando borrador...")
-        critique = self.run_maybe(self.critic.review(topic=topic, draft=initial_draft))
+        critique = self.run_maybe(
+        self.critic.review(topic=topic, draft=initial_draft, style=style)
+        )
         state.critique = critique
         state.add("Crítico", "Crítica generada.")
+
+        # CORRECCIÓN 1C: Pausa para Rate Limit
+        self.run_maybe(asyncio.sleep(60))
 
         # --- FINAL REVIEW ---
         if "APPROVED" in (critique or "").upper():
@@ -107,7 +111,7 @@ class Orchestrator:
                     style=style,
                     draft=initial_draft,
                     critique=critique,
-                    research_notes=state.research_notes, 
+                    notes=state.notes, 
                 )
             )
             state.add("Escritor", "Revisión aplicada al borrador final.")
@@ -116,25 +120,9 @@ class Orchestrator:
 
         return WorkflowResult(
             topic=topic,
-            research_notes=state.research_notes,
+            notes=state.notes, 
             initial_draft=state.initial_draft,
             critique=state.critique,
             final_draft=state.final_draft,
             log=state.to_log(),
         )
-
-def __init__(
-        self,
-    ):     
-        self.rag = RAGAgent(
-            # ... parámetros de RAG
-            api_key=key,
-        )
-        self.investigator = Investigator(self.rag)
-        self.writter = Writter(self.gemini)
-        self.critic = Critic(self.gemini)
-        self.rag = RAGAgent(...)
-        self.investigator = Investigator(self.rag)
-        self.writter = Writter(self.gemini)
-        self.critic = Critic(self.gemini)       
-        self.analyst = AnalystAgent(api_key=key, model=model)

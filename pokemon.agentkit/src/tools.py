@@ -1,12 +1,16 @@
 import os
-from typing import List
+from agents import function_tool
+import json
+from typing import Optional
 
+@function_tool
 def save_text_to_file(filename: str, content: str) -> str:
     """
-    Guarda el contenido de un reporte o notas en un archivo local en la carpeta 'outputs'.
+    Guarda texto (reportes, notas, borradores) en un archivo local dentro de la carpeta 'outputs'.
+    Útil para persistir el trabajo del agente escritor.
     
     Args:
-        filename (str): El nombre del archivo (ej: 'investigacion_charizard.txt').
+        filename (str): Nombre del archivo (ej: 'informe_pikach u.md').
         content (str): El contenido de texto a guardar.
     """
     output_dir = "outputs"
@@ -21,19 +25,43 @@ def save_text_to_file(filename: str, content: str) -> str:
         return f"ERROR: No se pudo guardar el archivo. Detalle: {str(e)}"
 
 
-def calculate_average_stat(stats_list: List[int]) -> float:
+@function_tool
+def count_words(text: str) -> str:
     """
-    Calcula el promedio de una lista de estadísticas numéricas (ej. base stats de Pokémon).
-    Útil para determinar el poder o el balance numérico.
+    Cuenta el número exacto de palabras en un texto, ignorando espacios en blanco extra.
+    Útil para que el Crítico verifique si un borrador cumple con los requisitos de longitud mínima.
     
     Args:
-        stats_list (List[int]): Lista de números enteros positivos (ej: [90, 100, 80]).
+        text (str): El texto cuya longitud se desea verificar.
     """
-    print(f"\n>>> 🛠️ TOOL EJECUTADA: Calculando promedio para la lista de {len(stats_list)} números. <<<") 
+    if not text:
+        return "El texto está vacío (0 palabras)."
     
-    if not stats_list:
-        return 0.0
-    return sum(stats_list) / len(stats_list)
+    words = text.split()
+    count = len(words)
+    return f"Conteo de palabras: {count} palabras."
 
-# Lista de Tools que se inyectarán en los agentes que usan Gemini
-gemini_tools = [save_text_to_file, calculate_average_stat]
+@function_tool
+def normalize_text(text: str) -> str:
+    """
+    Normaliza el texto de entrada: convierte a minúsculas, elimina espacios extra, 
+    y elimina tildes/acentos.
+    Útil para estandarizar nombres o consultas de Pokémon antes de una búsqueda.
+    
+    Args:
+        text (str): La cadena de texto a normalizar.
+    """
+    if not text:
+        return ""
+    
+    normalized = text.lower().strip()
+    
+    replacements = {
+        'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u',
+        'Á': 'a', 'É': 'e', 'Í': 'i', 'Ó': 'o', 'Ú': 'u',
+        'ñ': 'n', 'Ñ': 'n',
+    }
+    for original, replacement in replacements.items():
+        normalized = normalized.replace(original, replacement)
+        
+    return normalized
