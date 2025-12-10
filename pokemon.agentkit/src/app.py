@@ -8,7 +8,7 @@ orch = Orchestrator()
 def ejecutar(topic, style, goals):
     result = orch.run(topic=topic, style=style, goals=goals)
     return (
-        result.research_notes,
+        result.notes,
         result.initial_draft,
         result.critique,
         result.final_draft,

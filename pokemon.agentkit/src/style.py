@@ -1,4 +1,3 @@
-# ...existing code...
 import gradio as gr
 
 AUTORESIZE_HTML = """

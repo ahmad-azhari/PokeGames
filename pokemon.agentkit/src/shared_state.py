@@ -13,7 +13,7 @@ class SharedMessage:
 @dataclass
 class SharedState:
     topic: str = ""
-    research_notes: str = ""
+    notes: str = ""
     initial_draft: str = ""
     critique: str = ""
     final_draft: str = ""
