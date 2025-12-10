@@ -31,11 +31,9 @@ class Investigator:
         )
 
     async def research(self, topic, goals):
-        # Obtenemos contexto del RAG
         rag_data = await self.rag.ask(f"{topic}. {goals}")
         findings = rag_data["answer"]
-        
-        # Formateamos el prompt base
+
         messages = INVESTIGATOR_PROMPT.format_messages(
             topic=topic,
             goals=goals,
@@ -43,13 +41,11 @@ class Investigator:
         )
         base_prompt = "\n\n".join([m.content for m in messages])
 
-        # Construir el prompt final con las instrucciones de delimitador
         prompt = (
              f"{base_prompt}\n\n"
              "Tu respuesta final debe ser solo las notas de investigación, delimitadas por <<<NOTES>>> y <<<FIN>>>."
         )
 
-        # El agente recibe el prompt y decide si usar la tool (normalize_text).
         with trace(gen_trace_id()):
             result = await Runner.run(self.agent, prompt)
             

@@ -1,6 +1,6 @@
 import os
 import google.generativeai as genai
-import asyncio # AGREGADO: Necesario para usar asyncio.sleep
+import asyncio 
 
 from dotenv import load_dotenv
 from dataclasses import dataclass
@@ -70,8 +70,6 @@ class Orchestrator:
         research = self.run_maybe(self.investigator.research(topic=topic, goals=goals))
         state.notes = research["notes"]
         state.add("Investigador", "Investigación completada.")
-
-        # CORRECCIÓN 1A: Pausa para Rate Limit
         self.run_maybe(asyncio.sleep(60))
 
         # --- WRITTER ---
@@ -85,8 +83,6 @@ class Orchestrator:
         )
         state.initial_draft = initial_draft
         state.add("Escritor", "Primer borrador generado.")
-
-        # CORRECCIÓN 1B: Pausa para Rate Limit
         self.run_maybe(asyncio.sleep(60))
 
         # --- CRITIC ---
@@ -96,8 +92,6 @@ class Orchestrator:
         )
         state.critique = critique
         state.add("Crítico", "Crítica generada.")
-
-        # CORRECCIÓN 1C: Pausa para Rate Limit
         self.run_maybe(asyncio.sleep(60))
 
         # --- FINAL REVIEW ---

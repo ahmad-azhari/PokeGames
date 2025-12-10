@@ -28,15 +28,13 @@ class Writter:
         )
 
     async def draft(self, topic, notes, style):
-        # Preparar el prompt para el borrador inicial
         messages = WRITTER_DRAFT_PROMPT.format_messages(
             topic=topic,
             notes=notes,
             style=style 
         )
         prompt = "\n\n".join([m.content for m in messages])
-        
-        # Ejecutar el agente para generar el borrador
+
         with trace(gen_trace_id()):
             result = await Runner.run(self.agent, prompt)
             draft = result.final_output
@@ -44,7 +42,6 @@ class Writter:
         return draft
 
     async def revise(self, topic, draft, critique, notes, style):
-        # Preparar el prompt base para la revisión
         messages = WRITTER_REVISE_PROMPT.format_messages(
             topic=topic,
             draft=draft,
@@ -55,20 +52,17 @@ class Writter:
         
         base_prompt = "\n\n".join([m.content for m in messages])
 
-        # Construir el prompt final 
         prompt = (
              f"{base_prompt}\n\n"
              "Revisa el texto según la crítica.\n"
              "Devuelve solo el texto revisado entre <<<REVISADO>>> y <<<FIN>>>."
         )
 
-        # Ejecutar el agente
         with trace(gen_trace_id()):
             result = await Runner.run(self.agent, prompt)
             
         output = result.final_output
         
         m = re.search(r"<<<REVISADO>>>(.*?)<<<FIN>>>", output, flags=re.S)
-        
-        # Devolver el texto limpio si se encuentra, o el output completo si falla
+
         return m.group(1).strip() if m else output

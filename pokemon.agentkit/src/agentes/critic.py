@@ -32,7 +32,6 @@ class Critic:
         )
 
     async def review(self, topic, draft, style):
-        # Preparar el prompt base para la revisión
         messages = CRITIC_PROMPT.format_messages(
             topic=topic,
             draft=draft,
@@ -40,14 +39,12 @@ class Critic:
         )
         base_prompt = "\n\n".join([m.content for m in messages])
         
-        # Construir el prompt final con las instrucciones de delimitador
         prompt = (
              f"{base_prompt}\n\n"
              "Analiza el borrador. Si hay errores, proporciona la crítica. Si no, devuelve 'APROBADO'.\n"
              "Devuelve ÚNICAMENTE tu crítica o la palabra APROBADO entre <<<FEEDBACK>>> y <<<FIN>>>."
         )
 
-        # Ejecutar el agente (el LLM decide si llama a count_words primero)
         with trace(gen_trace_id()):
             result = await Runner.run(self.agent, prompt)
             
@@ -55,5 +52,4 @@ class Critic:
 
         m = re.search(r"<<<FEEDBACK>>>(.*?)<<<FIN>>>", output, flags=re.S)
         
-        # El Orchestrator recibirá la crítica o la palabra 'APROBADO'
         return m.group(1).strip() if m else output
