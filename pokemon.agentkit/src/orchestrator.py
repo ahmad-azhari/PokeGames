@@ -1,26 +1,14 @@
 import os
 import google.generativeai as genai
-import asyncio 
+import asyncio
+from typing import Literal
 
 from dotenv import load_dotenv
-from dataclasses import dataclass
-from typing import Optional
-from shared_state import SharedState
+from langgraph.graph import StateGraph, END
+
+from shared_state import AgentState
 from rag_agent import RAGAgent
-from agentes.investigator import Investigator
-from agentes.writter import Writter
-from agentes.critic import Critic
-
-
-@dataclass
-class WorkflowResult:
-    topic: str
-    notes: str
-    initial_draft: str
-    critique: str
-    final_draft: str
-    log: str
-
+from tools import save_text_to_file, calculate_stats_average
 
 class Orchestrator:
     def __init__(
@@ -28,7 +16,7 @@ class Orchestrator:
         model: str = "gemini-2.5-flash",
         embedding_model: str = "text-embedding-004",
         persist_directory: str = os.path.join("data", "chroma"),
-        api_key: Optional[str] = None,
+        api_key: str | None = None,
     ):
         load_dotenv()
         key = api_key or os.getenv("GOOGLE_API_KEY")
@@ -36,7 +24,7 @@ class Orchestrator:
             raise RuntimeError("GOOGLE_API_KEY not set.")
 
         genai.configure(api_key=key)
-
+        self.model_name = model
         self.gemini = genai.GenerativeModel(model)
 
         self.rag = RAGAgent(
@@ -44,79 +32,156 @@ class Orchestrator:
             embedding_model=embedding_model,
             api_key=key,
         )
+        
+        # --- Build Graph ---
+        self.app = self._build_graph()
 
-        self.investigator = Investigator(self.rag, model_name=model, key=key)
-        self.writter = Writter(model_name=model, key=key)
-        self.critic = Critic(model_name=model, key=key)
+    def _build_graph(self):
+        workflow = StateGraph(AgentState)
 
-    def run_maybe(self, awaitable_or_value):
-        import inspect
+        # Add Nodes
+        workflow.add_node("researcher", self.researcher_node)
+        workflow.add_node("analyst", self.analyst_node)
+        workflow.add_node("reviewer", self.reviewer_node)
+        workflow.add_node("publisher", self.publisher_node)
 
-        if not inspect.isawaitable(awaitable_or_value):
-            return awaitable_or_value
+        # Set Entry Point
+        workflow.set_entry_point("researcher")
 
-        return asyncio.run(awaitable_or_value)
+        # Add Edges
+        workflow.add_edge("researcher", "analyst")
+        workflow.add_edge("analyst", "reviewer")
+
+        # Conditional Edge
+        workflow.add_conditional_edges(
+            "reviewer",
+            self.decide_next_step,
+            {
+                "approved": "publisher",
+                "rejected": "analyst"
+            }
+        )
+        
+        workflow.add_edge("publisher", END)
+
+        return workflow.compile()
+
+    # --- NODES ---
+
+    async def researcher_node(self, state: AgentState):
+        """Node 1: The Researcher. Uses RAG to find data."""
+        print(f"--- [Researcher] Searching for {state['pokemon_name']} ---")
+        
+        # Tool 1: Search/Input (RAG)
+        result = await self.rag.ask(f"Tell me everything about {state['pokemon_name']}")
+        
+        raw_text = result.get("answer", "")
+        sources = result.get("sources", [])
+        
+        # Tool 2: Processing (Stats Analysis)
+        # We run this automatically on the retrieved text to enrich the data for the analyst
+        stats_analysis = calculate_stats_average(raw_text)
+        
+        enriched_data = (
+            f"RAW DATA:\n{raw_text}\n\n"
+            f"STATS ANALYSIS:\n{stats_analysis}\n\n"
+            f"SOURCES:\n{str(sources)}"
+        )
+        
+        return {"raw_data": enriched_data}
+
+    async def analyst_node(self, state: AgentState):
+        """Node 2: The Analyst/Writer. Writes the report."""
+        print("--- [Analyst] Writing Draft ---")
+        
+        prompt = f"""
+        You are a Pokemon Analyst. Write a structured profile for {state['pokemon_name']}.
+        
+        Use this data:
+        {state['raw_data']}
+        
+        Previous Critique (if any):
+        {state.get('critique', 'None')}
+        
+        Requirements:
+        - Include Type, Abilities, and Stats analysis.
+        - Be professional but engaging.
+        - If there was a critique, address it specifically.
+        """
+        
+        response = self.gemini.generate_content(prompt)
+        return {"draft_report": response.text}
+
+    async def reviewer_node(self, state: AgentState):
+        """Node 3: The Reviewer. Evaluates the draft."""
+        print("--- [Reviewer] Reviewing Draft ---")
+        
+        current_count = state.get("critique_count", 0)
+        
+        # Safety valve: If we have critiqued too many times, just approve it to avoid infinite loops.
+        if current_count >= 3:
+            return {"final_status": "APPROVED", "critique": "Auto-approved after max retries."}
+
+        prompt = f"""
+        You are a Senior Pokemon Editor. Review this draft about {state['pokemon_name']}.
+        
+        Draft:
+        {state['draft_report']}
+        
+        Criteria:
+        1. Is it accurate based on Pokemon knowledge?
+        2. Does it mention stats?
+        3. Is it well formatted?
+        
+        Output ONLY one of these two formats:
+        "APPROVED" 
+        OR 
+        "REJECTED: <reason for rejection>"
+        """
+        
+        response = self.gemini.generate_content(prompt)
+        review = response.text.strip()
+        
+        if "APPROVED" in review.upper():
+            return {"final_status": "APPROVED", "critique": "None"}
+        else:
+            return {
+                "final_status": "REJECTED", 
+                "critique": review, 
+                "critique_count": current_count + 1
+            }
+
+    async def publisher_node(self, state: AgentState):
+        """Final Step: Save the report."""
+        print("--- [Publisher] Saving to Disk ---")
+        filename = f"report_{state['pokemon_name']}.md"
+        # Tool 3: Real Output
+        save_text_to_file(filename, state['draft_report'])
+        return {}
+
+    def decide_next_step(self, state: AgentState) -> Literal["approved", "rejected"]:
+        if state["final_status"] == "APPROVED":
+            return "approved"
+        return "rejected"
 
     def run(
         self,
         topic: str,
         style: str = "informative and concise",
         goals: str = "Summarize key facts",
-    ) -> WorkflowResult:
-        state = SharedState(topic=topic)
-
-        # --- INVESTIGATOR ---
-        state.add("Sistema", "Iniciando investigación...")
-        research = self.run_maybe(self.investigator.research(topic=topic, goals=goals))
-        state.notes = research["notes"]
-        state.add("Investigador", "Investigación completada.")
-        self.run_maybe(asyncio.sleep(60))
-
-        # --- WRITTER ---
-        state.add("Sistema", "Generando primer borrador...")
-        initial_draft = self.run_maybe(
-            self.writter.draft(
-                topic=topic,
-                style=style,
-                notes=state.notes,
-            )
+    ) -> AgentState:
+        """
+        Entry point for the Gradio app.
+        """
+        initial_state = AgentState(
+            pokemon_name=topic,
+            raw_data=None,
+            draft_report=None,
+            critique=None,
+            critique_count=0,
+            final_status="PENDING"
         )
-        state.initial_draft = initial_draft
-        state.add("Escritor", "Primer borrador generado.")
-        self.run_maybe(asyncio.sleep(60))
-
-        # --- CRITIC ---
-        state.add("Sistema", "Analizando borrador...")
-        critique = self.run_maybe(
-        self.critic.review(topic=topic, draft=initial_draft, style=style)
-        )
-        state.critique = critique
-        state.add("Crítico", "Crítica generada.")
-        self.run_maybe(asyncio.sleep(60))
-
-        # --- FINAL REVIEW ---
-        if "APPROVED" in (critique or "").upper():
-            final_draft = initial_draft
-            state.add("Crítico", "El borrador fue aprobado.")
-        else:
-            final_draft = self.run_maybe(
-                self.writter.revise(
-                    topic=topic,
-                    style=style,
-                    draft=initial_draft,
-                    critique=critique,
-                    notes=state.notes, 
-                )
-            )
-            state.add("Escritor", "Revisión aplicada al borrador final.")
-
-        state.final_draft = final_draft
-
-        return WorkflowResult(
-            topic=topic,
-            notes=state.notes, 
-            initial_draft=state.initial_draft,
-            critique=state.critique,
-            final_draft=state.final_draft,
-            log=state.to_log(),
-        )
+        
+        # Run the graph
+        final_state = asyncio.run(self.app.ainvoke(initial_state))
+        return final_state

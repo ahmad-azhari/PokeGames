@@ -2,6 +2,7 @@ import os
 from agents import function_tool
 import json
 from typing import Optional
+import re
 
 @function_tool
 def save_text_to_file(filename: str, content: str) -> str:
@@ -65,3 +66,31 @@ def normalize_text(text: str) -> str:
         normalized = normalized.replace(original, replacement)
         
     return normalized
+
+@function_tool
+def calculate_stats_average(text: str) -> str:
+    """
+    Analiza el texto en busca de estadísticas de Pokémon (HP, Atk, Def, etc.)
+    y calcula el promedio.
+    
+    Args:
+        text (str): Texto que contiene las estadísticas (ej: "Stats: HP 45, Atk 49...").
+    """
+    if not text:
+        return "No hay texto para analizar."
+
+    # Patrón para encontrar "StatName Value" (ej: HP 45)
+    # Busca palabras clave comunes de stats seguidas de números
+    pattern = r"(?:HP|Atk|Def|SpA|SpD|Spe|Speed|Attack|Defense)\s+(\d+)"
+    matches = re.findall(pattern, text, re.IGNORECASE)
+    
+    if not matches:
+        return "No se encontraron estadísticas numéricas en el texto proporcionado."
+    
+    values = [int(v) for v in matches]
+    avg = sum(values) / len(values)
+    
+    return (f"Análisis de Estadísticas:\n"
+            f"- Valores encontrados: {values}\n"
+            f"- Total Stats: {sum(values)}\n"
+            f"- Promedio: {avg:.2f}")

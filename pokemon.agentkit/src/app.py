@@ -7,12 +7,13 @@ orch = Orchestrator()
 
 def ejecutar(topic, style, goals):
     result = orch.run(topic=topic, style=style, goals=goals)
+    # Map AgentState dict to the UI outputs
     return (
-        result.notes,
-        result.initial_draft,
-        result.critique,
-        result.final_draft,
-        result.log
+        result.get("raw_data", ""),
+        result.get("draft_report", ""),
+        result.get("critique", ""),
+        result.get("draft_report", ""), # Final draft is the same as draft_report if approved
+        f"Status: {result.get('final_status')}\nCritiques: {result.get('critique_count')}"
     )
 
 with gr.Blocks() as demo:
