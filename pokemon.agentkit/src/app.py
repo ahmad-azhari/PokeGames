@@ -5,35 +5,46 @@ from style import autoresize_html
 orch = Orchestrator()
 
 
-def ejecutar(topic, style, goals):
-    result = orch.run(topic=topic, style=style, goals=goals)
-    # Map AgentState dict to the UI outputs
+def ejecutar(topic):
+    # El método run del nuevo orquestador solo requiere el tema
+    result = orch.run(topic=topic)
+    
+    # Crear una cadena de registro para el estado y el proceso de revisión
+    log_message = (
+        f"Estado Final: {result.get('final_status', 'DESCONOCIDO')}\n"
+        f"Conteo de Críticas: {result.get('critique_count', 0)}\n\n"
+        f"Última Crítica:\n{result.get('critique', 'No hay crítica disponible.')}"
+    )
+
+    # El informe final es el último 'draft_report' en el estado
+    final_report = result.get("draft_report", "La generación del informe falló o no se produjo.")
+
     return (
-        result.get("raw_data", ""),
-        result.get("draft_report", ""),
-        result.get("critique", ""),
-        result.get("draft_report", ""), # Final draft is the same as draft_report if approved
-        f"Status: {result.get('final_status')}\nCritiques: {result.get('critique_count')}"
+        final_report,
+        result.get("raw_data", "No se recuperaron datos crudos."),
+        log_message
     )
 
 with gr.Blocks() as demo:
-    gr.Markdown("# 🧠 Multi-Agente con Gemini + RAG + Gradio")
+    gr.Markdown("# 🤖 Generador de Informes Pokémon (LangGraph)")
+    gr.Markdown("Ingresa un nombre de Pokémon para generar un informe detallado usando un flujo de trabajo multi-agente.")
 
-    topic = gr.Textbox(label="Tema")
-    style = gr.Textbox(label="Estilo", value="informativo y conciso")
-    goals = gr.Textbox(label="Objetivos", value="Resumir hechos clave")
+    with gr.Row():
+        topic = gr.Textbox(label="Nombre del Pokémon", placeholder="ej., Pikachu")
+        btn = gr.Button("Generar Informe")
 
-    btn = gr.Button("Ejecutar Workflow")
+    final_report_output = gr.Textbox(label="Informe Final (Nodos Analista y Publicador)", lines=20, interactive=False)
 
-    out1 = gr.Textbox(label="Investigación (Investigator)", lines=16)
-    out2 = gr.Textbox(label="Primer borrador (Writer)", lines=16)
-    out3 = gr.Textbox(label="Crítica (Critic)", lines=12)
-    out4 = gr.Textbox(label="Borrador final (Writer Revision)", lines=16)
-    out5 = gr.Textbox(label="Workflow Log", lines=12)
+    with gr.Accordion("Detalles del Flujo de Trabajo", open=False):
+        raw_data_output = gr.Textbox(label="Datos Recuperados (Nodo Investigador)", lines=15)
+        review_log_output = gr.Textbox(label="Registro de Revisión y Estado (Nodo Revisor)", lines=10)
 
     autoresize_html()
     
-
-    btn.click(fn=ejecutar, inputs=[topic, style, goals], outputs=[out1, out2, out3, out4, out5])
+    btn.click(
+        fn=ejecutar, 
+        inputs=[topic], 
+        outputs=[final_report_output, raw_data_output, review_log_output]
+    )
 
 demo.launch()

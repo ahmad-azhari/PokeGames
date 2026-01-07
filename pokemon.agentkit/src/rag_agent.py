@@ -1,35 +1,31 @@
 # rag_agent.py
 import os
 from typing import Optional, Dict, Any
+import google.generativeai as genai
 
 from langchain_chroma import Chroma
 from embeddings import get_embeddings
 
-from openai import AsyncOpenAI
-from agents import Agent, Runner, trace, gen_trace_id, OpenAIChatCompletionsModel
-from agents.model_settings import ModelSettings
-
-
-from agentes.prompts import RAG_QA_PROMPT
-
-
 class RAGAgent:
     """
-    RAGAgent reimplementado como un AGENTE OpenAI.
+    RAGAgent reimplementado usando Google GenAI directamente.
     - Recupera contexto desde Chroma.
-    - Usa modelo OpenAI para responder preguntas.
-    - Devuelve answer + sources.
+    - Usa Gemini para responder preguntas basadas en el contexto.
     """
-
-    GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
     def __init__(
         self,
         persist_directory: str = os.path.join("data", "chroma"),
-        embedding_model: str = "text-embedding-3-large",
+        embedding_model: str = "text-embedding-004",
         api_key: Optional[str] = None,
+        model_name: str = "gemini-2.5-flash"
     ):
-        # --- vector store ---
+        if api_key:
+            genai.configure(api_key=api_key)
+            
+        self.model = genai.GenerativeModel(model_name)
+        
+        # --- almacén de vectores ---
         self.embeddings = get_embeddings(model=embedding_model, api_key=api_key)
         self.vs = Chroma(
             embedding_function=self.embeddings,
@@ -37,29 +33,14 @@ class RAGAgent:
             collection_name="pokemon-knowledge",
         )
 
-        # --- OpenAI Agent ---
-        chat_client = AsyncOpenAI(base_url=self.GEMINI_BASE_URL, api_key=api_key)
-
-        model = OpenAIChatCompletionsModel(
-            model="gemini-2.5-flash",
-            openai_client=chat_client,
-        )
-
-        self.agent = Agent(
-            name="RAGAgent",
-            instructions="Eres un asistente experto que responde usando el contexto proporcionado.",
-            model=model,
-        )
-
     async def ask(self, question: str) -> Dict[str, Any]:
         """
-        Recupera contexto de Chroma y usa el agente OpenAI
-        para generar una respuesta basada en dicho contexto.
+        Recupera contexto de Chroma y usa Gemini para generar una respuesta.
         """
 
         # 1) Recuperación de documentos usando Chroma
         retriever = self.vs.as_retriever(search_kwargs={"k": 10})
-        docs = retriever.invoke(question)
+        docs = await retriever.ainvoke(question)
 
         context = "\n\n".join([d.page_content for d in docs])
 
@@ -73,13 +54,19 @@ class RAGAgent:
         ]
 
         # 2) Construir prompt RAG
-        prompt_text = RAG_QA_PROMPT.format(context=context, question=question)
+        prompt_text = f"""Eres un asistente útil. Responde la pregunta usando el contexto a continuación.
+        
+        Contexto:
+        {context}
+        
+        Pregunta: 
+        {question}
+        """
 
         # 3) Ejecutar modelo con trazado
-        with trace(gen_trace_id()):
-            resp = await Runner.run(self.agent, prompt_text)
+        resp = await self.model.generate_content_async(prompt_text)
 
-        answer = resp.final_output
+        answer = resp.text
         return {
             "answer": answer,
             "sources": sources

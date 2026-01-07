@@ -1,10 +1,8 @@
 import os
-from agents import function_tool
 import json
 from typing import Optional
 import re
 
-@function_tool
 def save_text_to_file(filename: str, content: str) -> str:
     """
     Guarda texto (reportes, notas, borradores) en un archivo local dentro de la carpeta 'outputs'.
@@ -26,7 +24,6 @@ def save_text_to_file(filename: str, content: str) -> str:
         return f"ERROR: No se pudo guardar el archivo. Detalle: {str(e)}"
 
 
-@function_tool
 def count_words(text: str) -> str:
     """
     Cuenta el número exacto de palabras en un texto, ignorando espacios en blanco extra.
@@ -42,7 +39,6 @@ def count_words(text: str) -> str:
     count = len(words)
     return f"Conteo de palabras: {count} palabras."
 
-@function_tool
 def normalize_text(text: str) -> str:
     """
     Normaliza el texto de entrada: convierte a minúsculas, elimina espacios extra, 
@@ -67,7 +63,6 @@ def normalize_text(text: str) -> str:
         
     return normalized
 
-@function_tool
 def calculate_stats_average(text: str) -> str:
     """
     Analiza el texto en busca de estadísticas de Pokémon (HP, Atk, Def, etc.)
@@ -79,8 +74,6 @@ def calculate_stats_average(text: str) -> str:
     if not text:
         return "No hay texto para analizar."
 
-    # Patrón para encontrar "StatName Value" (ej: HP 45)
-    # Busca palabras clave comunes de stats seguidas de números
     pattern = r"(?:HP|Atk|Def|SpA|SpD|Spe|Speed|Attack|Defense)\s+(\d+)"
     matches = re.findall(pattern, text, re.IGNORECASE)
     

@@ -33,26 +33,26 @@ class Orchestrator:
             api_key=key,
         )
         
-        # --- Build Graph ---
+        # --- Construir Grafo ---
         self.app = self._build_graph()
 
     def _build_graph(self):
         workflow = StateGraph(AgentState)
 
-        # Add Nodes
+        # Agregar Nodos
         workflow.add_node("researcher", self.researcher_node)
         workflow.add_node("analyst", self.analyst_node)
         workflow.add_node("reviewer", self.reviewer_node)
         workflow.add_node("publisher", self.publisher_node)
 
-        # Set Entry Point
+        # Establecer Punto de Entrada
         workflow.set_entry_point("researcher")
 
-        # Add Edges
+        # Agregar Aristas
         workflow.add_edge("researcher", "analyst")
         workflow.add_edge("analyst", "reviewer")
 
-        # Conditional Edge
+        # Arista Condicional
         workflow.add_conditional_edges(
             "reviewer",
             self.decide_next_step,
@@ -69,74 +69,74 @@ class Orchestrator:
     # --- NODES ---
 
     async def researcher_node(self, state: AgentState):
-        """Node 1: The Researcher. Uses RAG to find data."""
-        print(f"--- [Researcher] Searching for {state['pokemon_name']} ---")
+        """Nodo 1: El Investigador. Usa RAG para encontrar datos."""
+        print(f"--- [Investigador] Buscando a {state['pokemon_name']} ---")
         
-        # Tool 1: Search/Input (RAG)
-        result = await self.rag.ask(f"Tell me everything about {state['pokemon_name']}")
+        # Herramienta 1: Búsqueda/Entrada (RAG)
+        result = await self.rag.ask(f"Dime todo sobre {state['pokemon_name']}")
         
         raw_text = result.get("answer", "")
         sources = result.get("sources", [])
         
-        # Tool 2: Processing (Stats Analysis)
-        # We run this automatically on the retrieved text to enrich the data for the analyst
+        # Herramienta 2: Procesamiento (Análisis de Estadísticas)
+        # Ejecutamos esto automáticamente sobre el texto recuperado para enriquecer los datos para el analista
         stats_analysis = calculate_stats_average(raw_text)
         
         enriched_data = (
-            f"RAW DATA:\n{raw_text}\n\n"
-            f"STATS ANALYSIS:\n{stats_analysis}\n\n"
-            f"SOURCES:\n{str(sources)}"
+            f"DATOS CRUDOS:\n{raw_text}\n\n"
+            f"ANÁLISIS DE ESTADÍSTICAS:\n{stats_analysis}\n\n"
+            f"FUENTES:\n{str(sources)}"
         )
         
         return {"raw_data": enriched_data}
 
     async def analyst_node(self, state: AgentState):
-        """Node 2: The Analyst/Writer. Writes the report."""
-        print("--- [Analyst] Writing Draft ---")
+        """Nodo 2: El Analista/Escritor. Escribe el informe."""
+        print("--- [Analista] Escribiendo Borrador ---")
         
         prompt = f"""
-        You are a Pokemon Analyst. Write a structured profile for {state['pokemon_name']}.
+        Eres un Analista Pokémon. Escribe un perfil estructurado para {state['pokemon_name']}.
         
-        Use this data:
+        Usa estos datos:
         {state['raw_data']}
         
-        Previous Critique (if any):
+        Crítica Anterior (si la hay):
         {state.get('critique', 'None')}
         
-        Requirements:
-        - Include Type, Abilities, and Stats analysis.
-        - Be professional but engaging.
-        - If there was a critique, address it specifically.
+        Requisitos:
+        - Incluye Tipo, Habilidades y análisis de Estadísticas.
+        - Sé profesional pero cautivador.
+        - Si hubo una crítica, abórdala específicamente.
         """
         
         response = self.gemini.generate_content(prompt)
         return {"draft_report": response.text}
 
     async def reviewer_node(self, state: AgentState):
-        """Node 3: The Reviewer. Evaluates the draft."""
-        print("--- [Reviewer] Reviewing Draft ---")
+        """Nodo 3: El Revisor. Evalúa el borrador."""
+        print("--- [Revisor] Revisando Borrador ---")
         
         current_count = state.get("critique_count", 0)
         
-        # Safety valve: If we have critiqued too many times, just approve it to avoid infinite loops.
+        # Válvula de seguridad.
         if current_count >= 3:
-            return {"final_status": "APPROVED", "critique": "Auto-approved after max retries."}
+            return {"final_status": "APPROVED", "critique": "Auto-aprobado después del número máximo de intentos."}
 
         prompt = f"""
-        You are a Senior Pokemon Editor. Review this draft about {state['pokemon_name']}.
+        Eres un Editor Senior de Pokémon. Revisa este borrador sobre {state['pokemon_name']}.
         
-        Draft:
+        Borrador:
         {state['draft_report']}
         
-        Criteria:
-        1. Is it accurate based on Pokemon knowledge?
-        2. Does it mention stats?
-        3. Is it well formatted?
+        Criterios:
+        1. ¿Es preciso basado en el conocimiento Pokémon?
+        2. ¿Menciona las estadísticas?
+        3. ¿Está bien formateado?
         
-        Output ONLY one of these two formats:
+        Genera SOLO uno de estos dos formatos:
         "APPROVED" 
         OR 
-        "REJECTED: <reason for rejection>"
+        "REJECTED: <razón del rechazo>"
         """
         
         response = self.gemini.generate_content(prompt)
@@ -152,10 +152,10 @@ class Orchestrator:
             }
 
     async def publisher_node(self, state: AgentState):
-        """Final Step: Save the report."""
-        print("--- [Publisher] Saving to Disk ---")
+        """Paso Final: Guardar el informe."""
+        print("--- [Publicador] Guardando en Disco ---")
         filename = f"report_{state['pokemon_name']}.md"
-        # Tool 3: Real Output
+        # Herramienta 3: Salida Real
         save_text_to_file(filename, state['draft_report'])
         return {}
 
@@ -171,7 +171,7 @@ class Orchestrator:
         goals: str = "Summarize key facts",
     ) -> AgentState:
         """
-        Entry point for the Gradio app.
+        Punto de entrada para la aplicación Gradio.
         """
         initial_state = AgentState(
             pokemon_name=topic,
@@ -182,6 +182,6 @@ class Orchestrator:
             final_status="PENDING"
         )
         
-        # Run the graph
+        # Ejecutar el grafo
         final_state = asyncio.run(self.app.ainvoke(initial_state))
         return final_state

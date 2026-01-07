@@ -11,7 +11,7 @@ from langchain_community.vectorstores import Chroma
 
 from embeddings import get_embeddings
 
-# Resolve project base (pokemon.agentkit/) relative to this file
+# Resolver base del proyecto (pokemon.agentkit/) relativo a este archivo
 BASE_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = BASE_DIR / "data"
 DEFAULT_PERSIST_DIR = DATA_DIR / "chroma"
@@ -19,7 +19,7 @@ DEFAULT_CSV_PATH = DATA_DIR / "NationalDex.csv"
 
 
 def _normalize_key(key: str) -> str:
-	# Collapse any whitespace (including newlines) and strip quotes/spaces
+	# Colapsar cualquier espacio en blanco (incluyendo saltos de línea) y eliminar comillas/espacios
 	k = re.sub(r"\s+", " ", (key or "").strip())
 	if k.startswith("\"") and k.endswith("\""):
 		k = k[1:-1]
@@ -31,7 +31,7 @@ def _normalize_row(row: Dict[str, str]) -> Dict[str, str]:
 
 
 def _row_to_text(row: Dict[str, str]) -> str:
-	# Common fields with robust fallbacks
+	# Campos comunes con respaldos robustos
 	name = row.get("Pokemon Name") or row.get("Name") or row.get("Pokémon") or ""
 	national = row.get("National Dex") or row.get("National Dex #") or row.get("National Pokedex") or ""
 	generation = row.get("Generation") or ""
@@ -58,7 +58,7 @@ def _row_to_text(row: Dict[str, str]) -> str:
 	if title:
 		parts.append(title)
 
-	# Types
+	# Tipos
 	type_text = ""
 	if type_main:
 		type_text = type_main
@@ -69,7 +69,7 @@ def _row_to_text(row: Dict[str, str]) -> str:
 	if type_text:
 		parts.append(f"Tipos: {type_text}.")
 
-	# Abilities
+	# Habilidades
 	abilities = ", ".join([t for t in [a1, a2] if t])
 	if ha:
 		if abilities:
@@ -79,7 +79,7 @@ def _row_to_text(row: Dict[str, str]) -> str:
 	if abilities:
 		parts.append(f"Habilidades: {abilities}.")
 
-	# Stats
+	# Estadísticas
 	stats = []
 	if hp: stats.append(f"HP {hp}")
 	if atk: stats.append(f"Atk {atk}")
@@ -90,10 +90,10 @@ def _row_to_text(row: Dict[str, str]) -> str:
 	if stats:
 		parts.append("Stats: " + ", ".join(stats) + ".")
 
-	# Select a few dex numbers if present
+	# Seleccionar algunos números de dex si están presentes
 	kanto = row.get("Kanto Dex # (RBYFRLG)") or row.get("Kanto Dex # (LGPE)") or ""
 	if kanto:
-		parts.append(f"Kanto Dex: {kanto}.")
+		parts.append(f"Dex de Kanto: {kanto}.")
 
 	return " ".join(p for p in parts if p)
 
@@ -125,7 +125,7 @@ def build_documents_from_csv(csv_path: str) -> List[Document]:
 			if not text:
 				continue
 			metadata = _row_metadata(row)
-			# Helpful IDs
+			# IDs útiles
 			metadata["row_index"] = str(idx)
 			name = row.get("Pokemon Name") or ""
 			ndex = row.get("National Dex") or ""
@@ -142,7 +142,7 @@ def build_vectorstore(
 	embedding_model: str = "text-embedding-004",
 	api_key: Optional[str] = None,
 ) -> Chroma:
-	"""Build and persist a Chroma vector store from the Pokémon CSV."""
+	"""Construir y persistir un almacén de vectores Chroma desde el CSV de Pokémon."""
 	load_dotenv()
 	persist_directory = str(persist_directory)
 	csv_path = str(csv_path)
@@ -150,9 +150,9 @@ def build_vectorstore(
 
 	docs = build_documents_from_csv(csv_path)
 	if not docs:
-		raise RuntimeError("No documents were built from CSV. Check the file format.")
+		raise RuntimeError("No se construyeron documentos desde el CSV. Verifica el formato del archivo.")
 
-	# Split (they are short but this keeps consistency for longer rows/forms)
+	# Dividir (son cortos pero esto mantiene consistencia para filas/formas más largas)
 	splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
 	chunks = splitter.split_documents(docs)
 
@@ -164,12 +164,12 @@ def build_vectorstore(
 		persist_directory=persist_directory,
 		collection_name=collection_name,
 	)
-	# Ensure on-disk persistence
+	# Asegurar persistencia en disco
 	vs.persist()
 	return vs
 
 
 if __name__ == "__main__":
-	# Build the store and print basic stats
+	# Construir el almacén e imprimir estadísticas básicas
 	store = build_vectorstore()
-	print("Vector store built and persisted to:", str(DEFAULT_PERSIST_DIR))
+	print("Almacén de vectores construido y persistido en:", str(DEFAULT_PERSIST_DIR))
