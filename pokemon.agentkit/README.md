@@ -1,11 +1,18 @@
-# Pokémon AgentKit — Sistema de Agentes Colaborativos
+# Pokémon AgentKit — Multi‑Agente con LangGraph
 
-Este proyecto implementa un sistema multi‑agente (Investigador → Redactor → Crítico) orquestado con OpenAI AgentKit‑style y componentes de LangChain (PromptTemplates, Data Loaders y RAG con Chroma).
+Este proyecto implementa una “Cadena de Montaje Inteligente” con LangGraph:
+
+- **Investigador**: recupera información cruda (RAG/CSV) y la procesa.
+- **Redactor**: transforma esa información en un reporte útil y genera artefactos.
+- **Revisor**: evalúa calidad/consistencia y decide si se acepta o se reintenta.
+
+La orquestación principal está en `src/main.py`.
 
 ## Requisitos
 
 - Python 3.10+
-- Cuenta y clave de OpenAI (`OPENAI_API_KEY`)
+- (Opcional) `GOOGLE_API_KEY` para usar Gemini al redactar.
+  - Sin clave, el sistema genera el reporte con una plantilla a partir de los datos recuperados.
 
 ## Instalación
 
@@ -14,47 +21,51 @@ python -m venv .venv; .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-## Ingesta (RAG)
+## Ejecutar
 
-Coloca PDFs en `data/` (por ejemplo: `National Pokedex 2024.xlsx - NACIONAL.pdf`). Luego:
-
-Usa un archivo `.env` en la carpeta `pokemon.agentkit/` con:
-
-```
-GOOGLE_API_KEY=tu_api_key_de_google_ai_studio
-```
-
-Luego ejecuta:
+### UI (Gradio)
 
 ```powershell
-python .\src\ingest.py
+python .\src\main.py
 ```
 
-Esto creará un vector store persistente en `data/chroma` usando OpenAI Embeddings y Chroma.
+Introduce un Pokémon (ej: `Blastoise`) y se generará un pack en `outputs/`.
 
-## Ejecutar el Workflow
+### Smoke test (sin UI)
 
 ```powershell
-python .\src\orchestrator.py
+python -c "from src.main import run_app; print(run_app('Blastoise')[1][:200])"
 ```
 
-Salida: un JSON con el borrador final y referencias de las fuentes.
+## Requisitos técnicos (LangGraph)
 
-## Notebook de Demostración
+### Arquitectura del grafo
 
-Abre `notebooks/demo.ipynb` y ejecuta celdas para: ingesta, ejecución del orquestador y visualización de resultados.
+- Nodos/agentes: `investigador`, `redactor`, `revisor`.
+- Enrutamiento: `add_conditional_edges` desde `revisor` decide `END` o reintento.
+- Reintento: nodo `refinar` ajusta `query` y vuelve a `investigador`.
 
-## Pruebas
+### Estado estructurado
 
-```powershell
-pytest -q
-```
+El estado no es solo mensajes; incluye campos como:
+
+- `pokemon_name`, `query`
+- `raw_data`, `stats_analysis`, `report`
+- `retry_count`, `max_retries`
+- `report_path`, `audio_path`, `image_path`
+
+### Herramientas (Tools)
+
+Se integran herramientas de distintas categorías (mínimo 3) y con acciones reales:
+
+- **Búsqueda/Input**: `retrieve_pokemon_context` (RAG si hay API key + fallback CSV offline)
+- **Procesamiento**: `process_and_translate_stats`
+- **Salida/Acción real**: `save_pokemon_markdown` (MD), `generate_audio_briefing` (MP3, si es posible), `download_pokemon_image` (JPG)
 
 ## Estructura
 
-- `src/embeddings.py`: Wrapper de `OpenAIEmbeddings`.
-- `src/ingest.py`: Carga PDF → chunks → Chroma.
-- `src/rag_agent.py`: Agente RAG (`RetrievalQA`).
-- `src/prompts.py`: `PromptTemplate` de LangChain para cada rol.
-- `src/agents/`: `investigator.py`, `writter.py`, `critic.py`.
-- `src/orchestrator.py`: Orquestación del flujo colaborativo.
+- `src/main.py`: Grafo LangGraph + UI.
+- `src/state.py`: Estado tipado.
+- `src/tools.py`: Tools (búsqueda/procesamiento/salida).
+- `src/rag_agent.py`: Recuperación (Chroma opcional + fallback CSV `data/NationalDex.csv`).
+- `data/NationalDex.csv`: Dataset local para fallback offline.
