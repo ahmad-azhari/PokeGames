@@ -1,89 +1,56 @@
 import os
-import json
-from typing import Optional
 import re
+import requests
+from langchain_core.tools import tool
+from gtts import gTTS
 
-def save_text_to_file(filename: str, content: str) -> str:
-    """
-    Guarda texto (reportes, notas, borradores) en un archivo local dentro de la carpeta 'outputs'.
-    Útil para persistir el trabajo del agente escritor.
-    
-    Args:
-        filename (str): Nombre del archivo (ej: 'informe_pikach u.md').
-        content (str): El contenido de texto a guardar.
-    """
-    output_dir = "outputs"
-    os.makedirs(output_dir, exist_ok=True)
-    
-    file_path = os.path.join(output_dir, filename)
-    try:
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        return f"ÉXITO: Archivo guardado correctamente en {file_path}"
-    except Exception as e:
-        return f"ERROR: No se pudo guardar el archivo. Detalle: {str(e)}"
-
-
-def count_words(text: str) -> str:
-    """
-    Cuenta el número exacto de palabras en un texto, ignorando espacios en blanco extra.
-    Útil para que el Crítico verifique si un borrador cumple con los requisitos de longitud mínima.
-    
-    Args:
-        text (str): El texto cuya longitud se desea verificar.
-    """
-    if not text:
-        return "El texto está vacío (0 palabras)."
-    
-    words = text.split()
-    count = len(words)
-    return f"Conteo de palabras: {count} palabras."
-
-def normalize_text(text: str) -> str:
-    """
-    Normaliza el texto de entrada: convierte a minúsculas, elimina espacios extra, 
-    y elimina tildes/acentos.
-    Útil para estandarizar nombres o consultas de Pokémon antes de una búsqueda.
-    
-    Args:
-        text (str): La cadena de texto a normalizar.
-    """
-    if not text:
-        return ""
-    
-    normalized = text.lower().strip()
-    
-    replacements = {
-        'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u',
-        'Á': 'a', 'É': 'e', 'Í': 'i', 'Ó': 'o', 'Ú': 'u',
-        'ñ': 'n', 'Ñ': 'n',
+@tool
+def process_and_translate_stats(raw_text: str) -> str:
+    """Traduce terminos de Pokemon al español y calcula promedios."""
+    translations = {
+        "HP": "Puntos de Vida", "Atk": "Ataque", "Def": "Defensa",
+        "SpA": "Ataque Especial", "SpD": "Defensa Especial", "Spe": "Velocidad"
     }
-    for original, replacement in replacements.items():
-        normalized = normalized.replace(original, replacement)
-        
-    return normalized
+    numbers = re.findall(r'\d+', raw_text)
+    nums = [int(n) for n in numbers if 10 <= int(n) <= 255]
+    avg_text = f"Promedio base: {sum(nums)/len(nums):.2f}" if nums else ""
+    translated = raw_text
+    for eng, esp in translations.items():
+        translated = re.sub(rf'\b{eng}\b', esp, translated)
+    return f"{translated}\n\nAnalisis: {avg_text}"
 
-def calculate_stats_average(text: str) -> str:
-    """
-    Analiza el texto en busca de estadísticas de Pokémon (HP, Atk, Def, etc.)
-    y calcula el promedio.
-    
-    Args:
-        text (str): Texto que contiene las estadísticas (ej: "Stats: HP 45, Atk 49...").
-    """
-    if not text:
-        return "No hay texto para analizar."
+@tool
+def download_pokemon_image(pokemon_name: str) -> str:
+    """Descarga la imagen oficial del Pokemon y devuelve la ruta local del archivo."""
+    os.makedirs("outputs", exist_ok=True)
+    name = pokemon_name.lower().strip()
+    url = f"https://img.pokemondb.net/artwork/large/{name}.jpg"
+    path = f"outputs/{name}.jpg"
+    try:
+        response = requests.get(url, timeout=10)
+        if response.status_code == 200:
+            with open(path, "wb") as f:
+                f.write(response.content)
+            return path
+    except Exception:
+        pass
+    return "" 
 
-    pattern = r"(?:HP|Atk|Def|SpA|SpD|Spe|Speed|Attack|Defense)\s+(\d+)"
-    matches = re.findall(pattern, text, re.IGNORECASE)
-    
-    if not matches:
-        return "No se encontraron estadísticas numéricas en el texto proporcionado."
-    
-    values = [int(v) for v in matches]
-    avg = sum(values) / len(values)
-    
-    return (f"Análisis de Estadísticas:\n"
-            f"- Valores encontrados: {values}\n"
-            f"- Total Stats: {sum(values)}\n"
-            f"- Promedio: {avg:.2f}")
+@tool
+def save_pokemon_markdown(pokemon: str, content: str) -> str:
+    """Guarda el informe en formato Markdown."""
+    os.makedirs("outputs", exist_ok=True)
+    path = f"outputs/{pokemon.lower()}_report.md"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content)
+    return path
+
+@tool
+def generate_audio_briefing(pokemon: str, text: str) -> str:
+    """Genera un archivo de audio MP3 en español."""
+    os.makedirs("outputs", exist_ok=True)
+    clean_text = text.replace("#", "").replace("*", "").replace(":", ".")
+    tts = gTTS(text=clean_text[:500], lang='es')
+    path = f"outputs/{pokemon.lower()}.mp3"
+    tts.save(path)
+    return path
