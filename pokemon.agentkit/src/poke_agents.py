@@ -92,35 +92,6 @@ def _facts_to_dict(facts: list[str]) -> dict[str, str]:
             out[k] = v
     return out
 
-
-def _make_summary_from_facts(pokemon: str, facts: list[str]) -> str:
-    d = _facts_to_dict(facts)
-    gen = d.get("Generation")
-    t1 = d.get("Type I")
-    t2 = d.get("Type Ii") or d.get("Type II")
-    ab1 = d.get("Ability I")
-    hab = d.get("Hidden Ability")
-    dex = d.get("National Dex")
-
-    parts: list[str] = []
-    if dex:
-        parts.append(f"National Dex {dex}")
-    if gen:
-        parts.append(f"Gen {gen}")
-    if t1 and t2:
-        parts.append(f"Tipo {t1}/{t2}")
-    elif t1:
-        parts.append(f"Tipo {t1}")
-    if ab1:
-        parts.append(f"Habilidad {ab1}")
-    if hab:
-        parts.append(f"Oculta {hab}")
-
-    if parts:
-        return f"{pokemon}: " + "; ".join(parts) + "."
-    return f"{pokemon}: resumen no disponible en el contexto."
-
-
 class ReviewDecision(BaseModel):
     approved: bool = Field(description="Si el reporte cumple los criterios")
     feedback: str = Field(description="Qué mejorar si se rechaza")
@@ -270,7 +241,7 @@ def make_nodes(
                     "NO inventes datos. Si falta información, indica 'No disponible en el contexto'.\n"
                     "Requisitos de calidad (OBLIGATORIOS):\n"
                     "- Longitud mínima: ~450 palabras.\n"
-                    "- Incluye secciones: Título, Resumen, Tipos y habilidades, Estadísticas, Interpretación de stats, Fortalezas/Debilidades, Notas, Fuente.\n"
+                    "- Incluye secciones: Título, Resumen, Tipos y habilidades, Estadísticas, Interpretación de stats, Fortalezas/Debilidades.\n"
                     "- NO incluyas una sección llamada 'Ficha rápida'.\n"
                     "- En 'Tipos y habilidades' muestra SOLO: Type I, Type II, Ability I, Ability II, Hidden Ability (los opcionales solo si existen).\n"
                     "Devuelve COMO SALIDA FINAL el informe en Markdown (solo el informe).\n\n"
@@ -303,8 +274,6 @@ def make_nodes(
                 f"{typed_ability_block}\n\n"
                 "## Datos (contexto)\n"
                 f"{state.get('raw_data','')}\n\n"
-                "## Notas\n"
-                "Este informe se limita a la información del contexto proporcionado.\n"
             )
 
         log = "✍️ [REDACTOR]: Borrador generado (pendiente de revisión)."

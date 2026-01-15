@@ -156,8 +156,6 @@ def process_and_translate_stats(raw_text: str) -> str:
     if role_lines:
         analysis_lines.append("\n### Interpretación")
         analysis_lines.extend(role_lines)
-    analysis_lines.append("\n### Notas")
-    analysis_lines.append("- Este análisis es automático y solo usa números presentes en el contexto.")
 
     analysis_block = "\n".join(analysis_lines).strip()
     return f"{translated}\n\n---\n\n{analysis_block}"

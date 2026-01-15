@@ -102,7 +102,7 @@ def run_app(pokemon):
     approved = bool(result.get("is_approved"))
     feedback = (result.get("revision_feedback") or "").strip()
     if not approved:
-        rejected_md = "## ❌ Informe rechazado\n"
+        rejected_md = "## Informe rechazado\n"
         if feedback:
             rejected_md += f"\n**Feedback del revisor:** {feedback}\n"
         rejected_md += "\n**No se han generado archivos finales** (MD/JPG/MP3) porque el revisor no aprobó.\n"
@@ -119,11 +119,11 @@ CSS = """
 """
 
 with gr.Blocks() as demo:
-    gr.Markdown("# 🏭 PokeAgent Factory: Producción de Archivos Reales")
+    gr.Markdown("# PokeAgent Factory: Producción de Archivos Reales")
     with gr.Row():
         with gr.Column(scale=1):
             in_txt = gr.Textbox(label="Pokemon")
-            btn = gr.Button("🚀 Generar Pack de Datos", variant="primary")
+            btn = gr.Button(" Generar Pack de Datos", variant="primary")
             img_out = gr.Image(label="Imagen Local (JPG)")
             aud_out = gr.Audio(label="Audio Local (MP3)")
         with gr.Column(scale=2):
