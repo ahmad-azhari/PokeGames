@@ -18,14 +18,34 @@ def _outputs_dir() -> Path:
 
 # --- Input/Search tool (RAG: Chroma) ---
 @tool
+def chroma_retrieve(query: str) -> str:
+    """Recupera contexto del Pokémon desde Chroma.
+
+    Devuelve texto crudo (page_content) concatenado; no inventa datos.
+    """
+    q = (query or "").strip()
+    if not q:
+        return ""
+
+    try:
+        # Import local para evitar imports pesados / ciclos.
+        from embeddings import get_vectorstore
+
+        vs = get_vectorstore()
+        retriever = vs.as_retriever(search_kwargs={"k": 3})
+        docs = retriever.invoke(q)
+        context = "\n\n".join([d.page_content for d in docs])
+        return (context or "").strip()
+    except Exception:
+        return ""
+
+
+@tool
 def retrieve_pokemon_context(query: str) -> str:
     """Recupera contexto 'crudo' del Pokémon desde la Vector DB (Chroma)."""
     try:
-        from rag_agent import RAGAgent
-
-        agent = RAGAgent()
-        res = agent.ask(query)
-        return (res.get("answer") or "").strip()
+        # Llamada directa a Chroma (sin pasar por un agente LLM).
+        return (chroma_retrieve.invoke((query or "").strip()) or "").strip()  # type: ignore[attr-defined]
     except Exception:
         return ""
 
@@ -181,8 +201,12 @@ def extract_pokemon_brief(pokemon_name: str, raw_text: str) -> str:
     if not target_line:
         return "RESUMEN: No se encontró una entrada clara del Pokémon en el contexto."
 
+    # Acepta variaciones de formato:
+    # - National Dex con decimales (ej: 3.1)
+    # - Espacios antes de (Gen ...)
+    # - Paréntesis extra opcionales (formas) antes de (Gen ...)
     m = re.search(
-        r"^#(?P<dex>\d+)\s+(?P<n>[^\(]+)\(Gen\s+(?P<g>\d+)\)\s+Tipos:\s+(?P<t>[^.]+)\.\s+Habilidades:\s+(?P<tail>.+)$",
+        r"^#(?P<dex>[\d.]+)\s+(?P<n>.+?)\s*(?:\([^\)]*\)\s*)*\(Gen\s+(?P<g>\d+)\)\s+Tipos:\s+(?P<t>[^.]+)\.\s+Habilidades:\s+(?P<tail>.+)$",
         target_line,
         flags=re.IGNORECASE,
     )

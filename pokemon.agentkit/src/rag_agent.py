@@ -6,26 +6,9 @@ from typing import Any, Dict, Optional
 from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain_core.messages import HumanMessage
-from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
 
-from embeddings import get_vectorstore
-
-
-@tool
-def chroma_retrieve(query: str) -> str:
-    """Recupera contexto del Pokémon desde Chroma.
-
-    Devuelve texto crudo (page_content) concatenado; no inventa datos.
-    """
-    if not query:
-        return ""
-
-    vs = get_vectorstore()
-    retriever = vs.as_retriever(search_kwargs={"k": 3})
-    docs = retriever.invoke(query)
-    context = "\n\n".join([d.page_content for d in docs])
-    return (context or "").strip()
+from tools import chroma_retrieve
 
 
 class RAGAgent:
