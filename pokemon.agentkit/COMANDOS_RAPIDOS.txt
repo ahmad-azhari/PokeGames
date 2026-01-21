@@ -1,0 +1,394 @@
+================================================================================
+    🐉 POKÉMON AGENTKIT - COMANDOS RÁPIDOS
+    Refactorizado con MCP + OpenAI SDK
+================================================================================
+
+📋 PRIMEROS PASOS (Copia y pega)
+────────────────────────────────────────────────────────────────────────────────
+
+1️⃣  INSTALACIÓN (Primera vez)
+    ├─ python setup.py              → Instalación automática
+    ├─ Edita .env → OPENAI_API_KEY
+    └─ ¡Listo!
+
+2️⃣  VER DOCUMENTACIÓN
+    ├─ python QUICKSTART.py         → Guía interactiva
+    ├─ cat README_MCP.md            → Documentación completa
+    ├─ cat MIGRATION.md             → Guía de migración
+    └─ cat INDEX.md                 → Índice del proyecto
+
+3️⃣  EJECUTAR (Terminal 1)
+    └─ cd src && python mcp_pokemon_server.py
+
+4️⃣  EJECUTAR (Terminal 2 - Elige una)
+    ├─ python src/main_mcp.py              ← RECOMENDADO (OpenAI Agent)
+    ├─ python src/mcp_pokemon_client_langchain.py  (LangChain)
+    └─ python src/examples_mcp.py          (Ver ejemplos)
+
+================================================================================
+🔧 CONFIGURACIÓN
+────────────────────────────────────────────────────────────────────────────────
+
+📝 Archivo: .env
+──────────────────────────────────────────────────────────────────────────────
+OPENAI_API_KEY=sk-...                      ← OBLIGATORIO
+                                              Obtén en: https://platform.openai.com/api-keys
+
+GOOGLE_API_KEY=...                         ← OPCIONAL (legacy)
+MCP_SERVER_URL=http://127.0.0.1:8000/mcp/  ← Servidor MCP
+OPENAI_MODEL=gpt-4o-mini                   ← Modelo (configurable)
+TEMPERATURE=0.7                            ← Creatividad (0-2)
+MAX_TOKENS=2000                            ← Límite de tokens
+
+================================================================================
+🚀 3 FORMAS DE EJECUTAR
+────────────────────────────────────────────────────────────────────────────────
+
+OPCIÓN A: OpenAI SDK Agent (RECOMENDADO)
+──────────────────────────────────────────────────────────────────────────────
+Terminal 1:
+  $ cd src
+  $ python mcp_pokemon_server.py
+  
+Terminal 2:
+  $ cd src
+  $ python main_mcp.py
+
+Ventajas:
+  ✅ Simple de usar
+  ✅ Manejo automático de tools
+  ✅ Generación de reportes completos
+
+
+OPCIÓN B: LangChain ReAct Agent
+──────────────────────────────────────────────────────────────────────────────
+Terminal 1:
+  $ cd src
+  $ python mcp_pokemon_server.py
+  
+Terminal 2:
+  $ cd src
+  $ python mcp_pokemon_client_langchain.py
+
+Ventajas:
+  ✅ Razonamiento observable
+  ✅ Mayor control
+  ✅ Compatible con LangGraph
+
+
+OPCIÓN C: Ver Ejemplos
+──────────────────────────────────────────────────────────────────────────────
+Terminal 1:
+  $ cd src
+  $ python mcp_pokemon_server.py
+  
+Terminal 2:
+  $ cd src
+  $ python examples_mcp.py
+
+Ejemplos:
+  1. Listar herramientas
+  2. Invocar herramienta individual
+  3. Cadena de herramientas
+  4. Manejo de errores
+
+================================================================================
+📦 HERRAMIENTAS DISPONIBLES
+────────────────────────────────────────────────────────────────────────────────
+
+El servidor MCP expone estas herramientas:
+
+1. retrieve_pokemon_context(pokemon_name)
+   ├─ Obtiene contexto desde Chroma Vector DB
+   └─ Input: "Pikachu" → Output: "Información detallada..."
+
+2. process_and_translate_stats(raw_text)
+   ├─ Traduce estadísticas al español
+   └─ Analiza: HP, Ataque, Defensa, etc.
+
+3. extract_pokemon_brief(raw_context)
+   ├─ Resumen breve (max 5 líneas)
+   └─ Información esencial del Pokémon
+
+4. download_pokemon_image(pokemon_name)
+   ├─ Descarga imagen oficial desde PokeAPI
+   └─ Guarda en: outputs/{pokemon_name}.png
+
+5. generate_audio_briefing(pokemon_name, text)
+   ├─ Genera audio MP3 con gTTS
+   └─ Guarda en: outputs/{pokemon_name}_briefing.mp3
+
+6. save_pokemon_markdown(pokemon_name, content)
+   ├─ Guarda reporte en Markdown
+   └─ Guarda en: outputs/{pokemon_name}_report.md
+
+================================================================================
+🔍 DEBUGGING & INSPECTION
+────────────────────────────────────────────────────────────────────────────────
+
+Ver Herramientas Disponibles:
+  $ python src/examples_mcp.py  # Ejemplo 1
+
+Probar Herramienta Individual:
+  $ python src/examples_mcp.py  # Ejemplo 2
+
+Inspector Web MCP (interfaz visual):
+  $ npx @modelcontextprotocol/inspector
+  Abre: http://localhost:8000
+  URL servidor: http://127.0.0.1:8000/mcp/
+
+Ver Logs del Servidor:
+  $ cd src
+  $ python mcp_pokemon_server.py 2>&1 | tee server.log
+
+================================================================================
+⚠️ PROBLEMAS COMUNES & SOLUCIONES
+────────────────────────────────────────────────────────────────────────────────
+
+❌ "Servidor MCP no disponible"
+  ✓ Solución: Ejecuta en Terminal 1: python src/mcp_pokemon_server.py
+  ✓ Verifica: curl http://127.0.0.1:8000/mcp/
+
+❌ "OPENAI_API_KEY no configurada"
+  ✓ Solución: Crea/edita .env con OPENAI_API_KEY=sk-...
+  ✓ Obtén clave: https://platform.openai.com/api-keys
+
+❌ "No modules named 'openai_agents'"
+  ✓ Solución: pip install openai-agents>=0.6.1
+
+❌ "Connection refused on port 8000"
+  ✓ Solución: Espera 2-3 segundos después de iniciar servidor
+  ✓ Verifica: lsof -i :8000  (Linux/Mac) o netstat -ano | findstr :8000 (Windows)
+
+❌ "No tools available"
+  ✓ Solución: Verifica que servidor esté ejecutándose
+  ✓ Prueba: python src/examples_mcp.py (Ejemplo 1)
+
+❌ "Pokémon no encontrado"
+  ✓ Solución: Intenta con nombre válido (ej: Pikachu, Charizard, Blastoise)
+  ✓ Lista disponibles: Ver outputs/ después de ejecutar
+
+❌ "ModuleNotFoundError: No module named 'embeddings'"
+  ✓ Solución: Asegúrate de estar en directorio src/
+  ✓ Verifica: ls -la embeddings.py
+
+================================================================================
+📂 ARCHIVOS IMPORTANTES
+────────────────────────────────────────────────────────────────────────────────
+
+CÓDIGO NUEVO (MCP):
+  ├─ src/mcp_pokemon_server.py            ← Servidor MCP
+  ├─ src/main_mcp.py                      ← Cliente OpenAI (RECOMENDADO)
+  ├─ src/mcp_pokemon_client_langchain.py  ← Cliente LangChain
+  └─ src/examples_mcp.py                  ← Ejemplos
+
+DOCUMENTACIÓN:
+  ├─ README_MCP.md          ← Documentación completa
+  ├─ MIGRATION.md           ← Guía migración (antes/después)
+  ├─ INDEX.md               ← Índice de archivos
+  ├─ QUICKSTART.py          ← Guía interactiva
+  └─ RESUMEN_FINAL.md       ← Este resumen
+
+CONFIGURACIÓN:
+  ├─ .env                   ← Tu configuración (no comitear)
+  ├─ .env.example           ← Plantilla
+  └─ requirements.txt       ← Dependencias (actualizado)
+
+SETUP:
+  └─ setup.py               ← Instalación automática
+
+CÓDIGO LEGACY (No usar):
+  ├─ src/main.py            ⚠️  LangGraph (deprecado)
+  ├─ src/poke_agents.py
+  ├─ src/tools.py
+  └─ src/rag_agent.py
+
+REUTILIZADO (Funciona igual):
+  ├─ src/embeddings.py      ✅ Vector DB
+  ├─ src/runtime.py         ✅ Utilidades
+  └─ src/prompt.py          ✅ Prompts
+
+================================================================================
+📊 ARQUITECTURA SIMPLIFICADA
+────────────────────────────────────────────────────────────────────────────────
+
+ANTES (LangGraph):
+┌────────────────────────┐
+│ main.py                │
+│ - investigador (nodo)  │
+│ - redactor (nodo)      │
+│ - revisor (nodo)       │
+│ - tools inline         │
+│ - estado TypedDict     │
+└────────────────────────┘
+      ↓ TODO EN UN PROCESO
+
+AHORA (MCP + OpenAI):
+┌─────────────────┐      ┌──────────────────────┐
+│ main_mcp.py     │─HTTP→│ mcp_pokemon_server   │
+│ (OpenAI Agent)  │      │ (FastMCP + Tools)    │
+└─────────────────┘      └──────────────────────┘
+      SEPARADO POR PROTOCOLO HTTP
+
+================================================================================
+🎯 FLUJO DE EJECUCIÓN PASO A PASO
+────────────────────────────────────────────────────────────────────────────────
+
+1. Usuario inicia servidor MCP
+   └─ python src/mcp_pokemon_server.py
+      └─ Escucha en http://127.0.0.1:8000/mcp/
+         └─ Expone 6 tools + 2 resources
+
+2. Usuario inicia cliente OpenAI
+   └─ python src/main_mcp.py
+      └─ Conecta con servidor MCP
+         └─ Descarga lista de herramientas
+            └─ Crea Agent con OpenAI
+
+3. OpenAI Agent recibe instrucción
+   └─ "Analiza el Pokémon Charizard"
+      └─ Planifica pasos necesarios
+         └─ Decide usar: retrieve → process → download → save
+
+4. Agent invoca herramientas vía HTTP
+   ├─ retrieve_pokemon_context("Charizard")
+   │  └─ Servidor consulta Chroma DB
+   │     └─ Devuelve contexto
+   │
+   ├─ process_and_translate_stats(contexto)
+   │  └─ Servidor traduce al español
+   │     └─ Analiza estadísticas
+   │
+   ├─ download_pokemon_image("Charizard")
+   │  └─ Servidor consulta PokeAPI
+   │     └─ Guarda imagen
+   │
+   └─ save_pokemon_markdown(...)
+      └─ Servidor guarda reporte
+
+5. Agent genera reporte final
+   └─ Devuelve al usuario
+      └─ Genera outputs/
+         ├─ Charizard_report.md
+         ├─ Charizard.png
+         └─ Charizard_briefing.mp3
+
+================================================================================
+💡 CONCEPTOS CLAVE
+────────────────────────────────────────────────────────────────────────────────
+
+MCP (Model Context Protocol):
+  • Protocolo estándar abierto por Anthropic
+  • Permite que LLMs accedan a herramientas y datos externos
+  • Compatible con OpenAI, Claude, y otros
+
+FastMCP:
+  • Framework Python para crear servidores MCP
+  • Simplifica creación de Tools, Resources, Prompts
+  • Soporta múltiples transports (HTTP, stdio, WebSocket)
+
+HTTP Streamable:
+  • Transporte MCP vía HTTP
+  • Sin estado (stateless)
+  • Usa Server-Sent Events (SSE) para respuestas
+
+Tools vs Resources:
+  • Tools: Funciones ejecutables (read/write)
+  • Resources: Datos de solo lectura
+
+ReAct Pattern:
+  • Reason (Razonar) → Act (Actuar) → Observe (Observar)
+  • Usado por LangChain para decisiones paso a paso
+
+================================================================================
+📚 RECURSOS & REFERENCIAS
+────────────────────────────────────────────────────────────────────────────────
+
+Documentación MCP:
+  https://modelcontextprotocol.io
+
+FastMCP GitHub:
+  https://github.com/jlowin/FastMCP
+
+OpenAI SDK:
+  https://github.com/openai/openai-python
+
+LangChain:
+  https://python.langchain.com
+
+Notebook de referencia:
+  Digitalización/IA-para-desarrolladores/25_MCP.ipynb
+
+================================================================================
+✨ COMANDOS ÚTILES (Copy & Paste)
+────────────────────────────────────────────────────────────────────────────────
+
+# Instalación completa
+python setup.py
+
+# Ver guía interactiva
+python QUICKSTART.py
+
+# Ver documentación
+cat README_MCP.md | less
+
+# Activar entorno virtual (Windows)
+.\.venv\Scripts\Activate.ps1
+
+# Activar entorno virtual (Linux/Mac)
+source .venv/bin/activate
+
+# Instalar dependencias manualmente
+pip install -r requirements.txt
+
+# Iniciar servidor MCP
+cd src && python mcp_pokemon_server.py
+
+# Iniciar cliente OpenAI (en otra terminal)
+cd src && python main_mcp.py
+
+# Ver ejemplos (en otra terminal)
+cd src && python examples_mcp.py
+
+# Inspector web MCP
+npx @modelcontextprotocol/inspector
+
+# Limpiar outputs
+rm -rf outputs/*
+
+# Ver estructura del proyecto
+tree -L 2
+
+# Verificar Python version
+python --version
+
+# Verificar API connection
+curl https://api.openai.com
+
+================================================================================
+🎉 ¡LISTO PARA EMPEZAR!
+────────────────────────────────────────────────────────────────────────────────
+
+Próximos pasos:
+  1. Ejecuta: python setup.py
+  2. Edita: .env (agrega OPENAI_API_KEY)
+  3. Terminal 1: python src/mcp_pokemon_server.py
+  4. Terminal 2: python src/main_mcp.py
+
+Documentación:
+  • README_MCP.md     - Guía completa
+  • MIGRATION.md      - Cambios (antes/después)
+  • INDEX.md          - Índice de archivos
+  • QUICKSTART.py     - Guía interactiva
+
+¿Dudas?
+  • Lee la documentación
+  • Ejecuta los ejemplos
+  • Usa el inspector web
+  • Revisa el notebook 25_MCP.ipynb
+
+================================================================================
+                   🚀 PROYECTO REFACTORIZADO EXITOSAMENTE
+                   Basado en: 25_MCP.ipynb (Model Context Protocol)
+                   Implementado con: FastMCP + OpenAI SDK + LangChain
+================================================================================

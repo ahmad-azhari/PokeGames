@@ -15,3 +15,7 @@ google-genai>=1.52.0
 langchain-chroma>=1.0.0
 requests>=2.32.3
 gTTS>=2.5.3
+fastmcp>=0.7.0
+mcp>=0.10.0
+pydantic>=2.0.0
+uvicorn>=0.27.0
