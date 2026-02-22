@@ -32,20 +32,16 @@ def _chroma_retrieve(query: str) -> str:
         return ""
 
     try:
-        from embeddings import get_vectorstore
-        vs = get_vectorstore()
-        retriever = vs.as_retriever(search_kwargs={"k": 3})
-        docs = retriever.invoke(q)
-        context = "\n\n".join([d.page_content for d in docs])
-        return (context or "").strip()
+        from embeddings import retrieve_pokemon_context
+
+        return retrieve_pokemon_context(q, k=3)
     except Exception:
         return ""
 
 
 # === Initialize MCP Server ===
 mcp = FastMCP(
-    name="PokemonMCP",
-    stateless_http=True
+    name="PokemonMCP"
 )
 
 
@@ -253,4 +249,4 @@ def analyze_pokemon_prompt(pokemon_name: str, context: str) -> list:
 
 if __name__ == "__main__":
     print("Iniciando servidor MCP de Pokémon en http://127.0.0.1:8000/mcp/")
-    mcp.run(transport="streamable-http", host="127.0.0.1", port=8000)
+    mcp.run(transport="streamable-http", host="127.0.0.1", port=8000, stateless_http=True)

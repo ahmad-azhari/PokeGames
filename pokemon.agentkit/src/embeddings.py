@@ -3,6 +3,7 @@ import csv
 import os
 import re
 import shutil
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -21,6 +22,118 @@ def get_embeddings(model: str = "models/text-embedding-004", api_key: Optional[s
 _VS: Chroma | None = None
 
 DEFAULT_COLLECTION_NAME = "pokemon-knowledge"
+
+
+def _default_persist_path(persist_directory: str | Path | None = None) -> Path:
+    root_dir = Path(__file__).resolve().parents[1]
+    persist_path = Path(persist_directory) if persist_directory else (root_dir / "data" / "chroma")
+    persist_path.mkdir(parents=True, exist_ok=True)
+    return persist_path
+
+
+@lru_cache(maxsize=4)
+def _build_name_index(persist_path_str: str, collection_name: str) -> dict[str, str]:
+    """Carga una vez todos los docs y crea un índice name(casefold)->document.
+
+    Esto permite recuperar por nombre sin embeddings/API keys.
+    """
+    import chromadb
+
+    client = chromadb.PersistentClient(path=persist_path_str)
+    collection = client.get_or_create_collection(collection_name)
+    res = collection.get(include=["documents", "metadatas"])
+
+    documents = res.get("documents") or []
+    metadatas = res.get("metadatas") or []
+
+    index: dict[str, str] = {}
+    for doc, meta in zip(documents, metadatas):
+        if not doc or not meta:
+            continue
+        name = (meta.get("pokemon_name") or "").strip()
+        if not name:
+            continue
+        key = name.casefold()
+        # Preferimos el primero que aparezca (suele ser la forma base).
+        index.setdefault(key, doc)
+    return index
+
+
+def retrieve_pokemon_context_no_embeddings(
+    pokemon_name: str,
+    *,
+    persist_directory: str | Path | None = None,
+    collection_name: str = DEFAULT_COLLECTION_NAME,
+) -> str:
+    """Recupera el documento por nombre desde Chroma sin embeddings.
+
+    Útil cuando no se dispone de GOOGLE_API_KEY.
+    """
+    name = (pokemon_name or "").strip()
+    if not name:
+        return ""
+
+    persist_path = _default_persist_path(persist_directory)
+
+    # Primero intento exacto (rápido) y luego índice case-insensitive.
+    try:
+        import chromadb
+
+        client = chromadb.PersistentClient(path=str(persist_path))
+        collection = client.get_or_create_collection(collection_name)
+        exact = collection.get(where={"pokemon_name": name}, include=["documents"])
+        docs = exact.get("documents") or []
+        if docs and docs[0]:
+            return (docs[0] or "").strip()
+    except Exception:
+        # Si falla el filtro exacto (cambios de API), caemos al índice.
+        pass
+
+    index = _build_name_index(str(persist_path), collection_name)
+    return (index.get(name.casefold()) or "").strip()
+
+
+def retrieve_pokemon_context(
+    query: str,
+    *,
+    persist_directory: str | Path | None = None,
+    collection_name: str = DEFAULT_COLLECTION_NAME,
+    k: int = 3,
+    embedding_model: str = "models/text-embedding-004",
+    api_key: Optional[str] = None,
+) -> str:
+    """Recupera contexto de Pokémon.
+
+    - Primero intenta match por nombre (sin embeddings, sin API key).
+    - Si no hay match, intenta búsqueda semántica con embeddings (requiere GOOGLE_API_KEY).
+    """
+    q = (query or "").strip()
+    if not q:
+        return ""
+
+    # 1) Intento determinista por nombre
+    by_name = retrieve_pokemon_context_no_embeddings(
+        q,
+        persist_directory=persist_directory,
+        collection_name=collection_name,
+    )
+    if by_name:
+        return by_name
+
+    # 2) Fallback semántico (si hay credenciales)
+    try:
+        vs = get_vectorstore(
+            persist_directory=persist_directory,
+            collection_name=collection_name,
+            embedding_model=embedding_model,
+            api_key=api_key,
+        )
+        retriever = vs.as_retriever(search_kwargs={"k": int(k)})
+        docs = retriever.invoke(q)
+        context = "\n\n".join([d.page_content for d in docs])
+        return (context or "").strip()
+    except Exception:
+        return ""
 
 
 def get_vectorstore(
@@ -42,9 +155,7 @@ def get_vectorstore(
     if not resolved_key:
         raise RuntimeError("GOOGLE_API_KEY no configurada (necesaria para embeddings y Chroma).")
 
-    root_dir = Path(__file__).resolve().parents[1]
-    persist_path = Path(persist_directory) if persist_directory else (root_dir / "data" / "chroma")
-    persist_path.mkdir(parents=True, exist_ok=True)
+    persist_path = _default_persist_path(persist_directory)
 
     embeddings = get_embeddings(model=embedding_model, api_key=resolved_key)
     _VS = Chroma(
