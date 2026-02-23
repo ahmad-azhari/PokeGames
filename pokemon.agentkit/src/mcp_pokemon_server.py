@@ -5,11 +5,19 @@ Expone las herramientas de Pokémon (búsqueda, procesamiento, salida) como reso
 Se comunica con el cliente MCP usando transporte Streamable HTTP.
 """
 
+import argparse
+import os
 import re
+import sys
 from pathlib import Path
 from typing import Optional
+
 import requests
+from dotenv import load_dotenv
 from fastmcp import FastMCP
+
+# Cargar .env desde la raíz del proyecto
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 # === Utilities ===
 def _project_root() -> Path:
@@ -229,6 +237,45 @@ def extract_pokemon_brief(raw_context: str, max_lines: int = 5) -> str:
     return brief
 
 
+@mcp.tool(description="Analiza la estrategia de combate y debilidades del Pokémon usando un LLM (Gemini)")
+def analyze_pokemon_strategy(pokemon_name: str, pokemon_context: str) -> str:
+    """
+    Usa un LLM (Gemini) para analizar la estrategia de combate del Pokémon.
+    Proporciona debilidades de tipo, fortalezas, movimientos recomendados
+    y tácticas de combate competitivo.
+    Requiere GOOGLE_API_KEY en el entorno.
+    """
+    api_key = os.getenv("GOOGLE_API_KEY")
+    if not api_key:
+        return "Error: GOOGLE_API_KEY no configurada. No se puede usar el análisis LLM."
+
+    try:
+        import google.generativeai as genai
+
+        genai.configure(api_key=api_key)
+        model = genai.GenerativeModel("gemini-2.0-flash")
+
+        prompt = (
+            f"Eres un experto en Pokémon competitivo. "
+            f"Analiza el siguiente Pokémon y proporciona un análisis detallado en español.\n\n"
+            f"Pokémon: {pokemon_name}\n"
+            f"Contexto disponible:\n{pokemon_context[:2000]}\n\n"
+            f"Proporciona:\n"
+            f"1. **Debilidades de tipo**: Contra qué tipos es vulnerable\n"
+            f"2. **Resistencias de tipo**: Contra qué tipos resiste\n"
+            f"3. **Movimientos recomendados**: Los 4 mejores movimientos para sets competitivos\n"
+            f"4. **Estrategia de combate**: Cómo usarlo eficazmente en batalla\n"
+            f"5. **Compañeros de equipo**: Pokémon que complementan bien\n"
+            f"6. **Counters principales**: Pokémon que lo amenazan\n\n"
+            f"Basa tu análisis en los datos del contexto. Responde en español."
+        )
+
+        response = model.generate_content(prompt)
+        return response.text
+    except Exception as e:
+        return f"Error en análisis LLM: {str(e)}"
+
+
 # === Prompts ===
 @mcp.prompt(description="Plantilla para análisis de Pokémon")
 def analyze_pokemon_prompt(pokemon_name: str, context: str) -> list:
@@ -248,5 +295,25 @@ def analyze_pokemon_prompt(pokemon_name: str, context: str) -> list:
 
 
 if __name__ == "__main__":
-    print("Iniciando servidor MCP de Pokémon en http://127.0.0.1:8000/mcp/")
-    mcp.run(transport="streamable-http", host="127.0.0.1", port=8000, stateless_http=True)
+    parser = argparse.ArgumentParser(description="Servidor MCP de Pokémon")
+    parser.add_argument(
+        "--transport",
+        choices=["stdio", "streamable-http"],
+        default="streamable-http",
+        help="Tipo de transporte MCP (default: streamable-http)",
+    )
+    parser.add_argument("--host", default="127.0.0.1", help="Host del servidor HTTP")
+    parser.add_argument("--port", type=int, default=8000, help="Puerto del servidor HTTP")
+    args = parser.parse_args()
+
+    if args.transport == "stdio":
+        print("Iniciando servidor MCP de Pokémon en modo stdio", file=sys.stderr)
+        mcp.run(transport="stdio")
+    else:
+        print(f"Iniciando servidor MCP de Pokémon en http://{args.host}:{args.port}/mcp/")
+        mcp.run(
+            transport="streamable-http",
+            host=args.host,
+            port=args.port,
+            stateless_http=True,
+        )

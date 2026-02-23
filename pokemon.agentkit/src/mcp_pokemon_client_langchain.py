@@ -7,16 +7,14 @@ y permite integración con LangGraph si es necesario.
 
 import asyncio
 import os
+import shutil
 from pathlib import Path
-from dotenv import load_dotenv
 
-from langchain_mcp_adapters.client import MultiServerMCPClient
+from dotenv import load_dotenv
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_mcp_adapters.client import MultiServerMCPClient
 from langgraph.prebuilt import create_react_agent
-from langchain_openai import ChatOpenAI
-from openai import AsyncOpenAI
-from agents import Agent, ModelSettings, OpenAIChatCompletionsModel, Runner
-from agents.mcp import MCPServerStreamableHttp
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS_DIR = PROJECT_ROOT / "outputs"
@@ -25,12 +23,17 @@ OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 # Cargar variables de entorno
 load_dotenv(PROJECT_ROOT / ".env")
 
-google_api_key = os.getenv('GOOGLE_API_KEY')
-GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-
-openai_client = AsyncOpenAI(base_url=GEMINI_BASE_URL, api_key=google_api_key)
-
+google_api_key = os.getenv("GOOGLE_API_KEY")
 MCP_SERVER_URL = os.getenv("MCP_SERVER_URL", "http://127.0.0.1:8000/mcp/")
+
+# LLM compatible con LangChain/LangGraph
+chat_model = ChatGoogleGenerativeAI(
+    model="gemini-2.0-flash",
+    google_api_key=google_api_key,
+    convert_system_message_to_human=True,
+    temperature=0.3,
+    max_tokens=2000,
+)
 
 
 async def run_pokemon_analysis_langchain(pokemon_name: str) -> str:
@@ -48,15 +51,25 @@ async def run_pokemon_analysis_langchain(pokemon_name: str) -> str:
     print(f"Análisis de Pokémon: {pokemon_name}")
     print(f"{'='*60}\n")
     
-    # === Initialize MCP Client ===
-    client = MultiServerMCPClient(
-        {
-            "pokemon": {
-                "transport": "streamable_http",
-                "url": MCP_SERVER_URL,
-            }
+    # === Initialize MCP Client (propio + terceros) ===
+    mcp_servers = {
+        "pokemon": {
+            "transport": "streamable_http",
+            "url": MCP_SERVER_URL,
+        },
+    }
+
+    # MCP de terceros: mcp-server-fetch (stdio)
+    fetch_cmd = shutil.which("mcp-server-fetch")
+    if fetch_cmd:
+        mcp_servers["fetch"] = {
+            "transport": "stdio",
+            "command": "mcp-server-fetch",
+            "args": [],
         }
-    )
+        print("🌐 MCP de terceros (fetch) disponible")
+
+    client = MultiServerMCPClient(mcp_servers)
     
     # === Get Tools from MCP Server ===
     print("📦 Obteniendo herramientas del servidor MCP...")
@@ -68,9 +81,6 @@ async def run_pokemon_analysis_langchain(pokemon_name: str) -> str:
     except Exception as e:
         print(f"❌ Error al obtener herramientas: {e}")
         return f"Error: {e}"
-    
-    # === Initialize Model ===
-    chat_model = OpenAIChatCompletionsModel(model="gemini-2.5-flash", openai_client=openai_client)
     
     # === Create ReAct Agent ===
     print("\n🤖 Creando agente ReAct...")
@@ -139,15 +149,14 @@ Proporciona:
 async def list_mcp_tools() -> None:
     """Lista todas las herramientas disponibles en el servidor MCP."""
     
-    client = MultiServerMCPClient(
-        {
-            "pokemon": {
-                "transport": "streamable_http",
-                "url": MCP_SERVER_URL,
-            }
-        }
-    )
-    
+    mcp_servers = {
+        "pokemon": {
+            "transport": "streamable_http",
+            "url": MCP_SERVER_URL,
+        },
+    }
+    client = MultiServerMCPClient(mcp_servers)
+
     try:
         tools = await client.get_tools()
         
