@@ -1,14 +1,3 @@
-"""
-PokémonAgentKit con MCP y OpenAI SDK.
-
-Este script implementa un agente multi-rol para análisis de Pokémon:
-- Investigador: Recupera información
-- Redactor: Genera reportes
-- Revisor: Valida calidad
-
-Usa MCP (Model Context Protocol) para acceder a herramientas y OpenAI SDK para el agente.
-"""
-
 import os
 import asyncio
 from pathlib import Path
@@ -28,46 +17,26 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS_DIR = PROJECT_ROOT / "outputs"
 OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 
-# Cargar .env
 load_dotenv(PROJECT_ROOT / ".env")
 
 configure_windows_asyncio()
 configure_logging()
 configure_asyncio_exception_handler()
 
-# === Configuration ===
 google_api_key = os.getenv('GOOGLE_API_KEY')
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 openai_client = AsyncOpenAI(base_url=GEMINI_BASE_URL, api_key=google_api_key)
-
-
 MCP_SERVER_URL = os.getenv("MCP_SERVER_URL", "http://127.0.0.1:8000/mcp/")
 
-# === OpenAI Client ===
-
-
 async def run_pokemon_analysis(pokemon_name: str) -> dict:
-    """
-    Ejecuta un análisis completo del Pokémon usando el agente OpenAI con MCP.
-    
-    Args:
-        pokemon_name: Nombre del Pokémon a analizar
-        
-    Returns:
-        dict con el resultado del análisis
-    """
-    
-    # === Setup OpenAI Model ===
     chat_model = OpenAIChatCompletionsModel(model="gemini-2.5-flash", openai_client=openai_client)
     
-    # === Setup MCP Server Connection ===
     async with MCPServerStreamableHttp(
         name="pokemon",
         params={"url": MCP_SERVER_URL}
     ) as pokemon_mcp:
         
-        # === Create Agent ===
         agent = Agent(
             name="PokémonAnalyzer",
             instructions=f"""Eres un experto en análisis de Pokémon. Tu tarea es investigar, 
@@ -96,7 +65,6 @@ Devuelve:
             ),
         )
         
-        # === Run Agent ===
         print(f"\n{'='*60}")
         print(f"Iniciando análisis de: {pokemon_name}")
         print(f"{'='*60}\n")
@@ -122,11 +90,8 @@ Asegúrate de usar todas las herramientas disponibles y guardar los resultados."
             "success": True,
         }
 
-
 async def main():
-    """Función principal para pruebas."""
     try:
-        # Prueba con un Pokémon de ejemplo
         result = await run_pokemon_analysis("Charizard")
         print("\n" + "="*60)
         print("RESULTADO:")
@@ -139,9 +104,7 @@ async def main():
         import traceback
         traceback.print_exc()
 
-
 if __name__ == "__main__":
-    # Verificar que el servidor MCP está disponible
     import requests
     try:
         requests.get(MCP_SERVER_URL, timeout=2)
@@ -150,5 +113,4 @@ if __name__ == "__main__":
         print(f"⚠️  Servidor MCP no disponible en {MCP_SERVER_URL}")
         print("Asegúrate de ejecutar primero: python src/mcp_pokemon_server.py")
     
-    # Ejecutar análisis
     asyncio.run(main())

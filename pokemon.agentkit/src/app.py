@@ -1,14 +1,3 @@
-"""
-Gradio UI para PokémonAgentKit con MCP.
-
-Conecta con el servidor MCP de Pokémon y opcionalmente con MCPs de terceros (mcp-server-fetch).
-Usa LangGraph (create_react_agent) para orquestar las herramientas MCP.
-
-Uso:
-    1. Inicia el servidor MCP:  python src/mcp_pokemon_server.py
-    2. Inicia esta app:         python src/app.py
-"""
-
 import os
 import shutil
 from pathlib import Path
@@ -26,7 +15,6 @@ from runtime import (
     configure_windows_asyncio,
 )
 
-# === Setup ===
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS_DIR = PROJECT_ROOT / "outputs"
 OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -37,7 +25,6 @@ configure_windows_asyncio()
 configure_logging()
 configure_asyncio_exception_handler()
 
-# === Config ===
 MCP_SERVER_URL = os.getenv("MCP_SERVER_URL", "http://127.0.0.1:8000/mcp/")
 google_api_key = os.getenv("GOOGLE_API_KEY")
 
@@ -46,7 +33,6 @@ if not google_api_key:
         "Falta GOOGLE_API_KEY en .env. Este proyecto requiere LLM (Gemini)."
     )
 
-# === LLM (LangChain-compatible, para LangGraph) ===
 llm = ChatGoogleGenerativeAI(
     model="gemini-2.0-flash",
     google_api_key=google_api_key,
@@ -56,20 +42,15 @@ llm = ChatGoogleGenerativeAI(
     request_timeout=60,
 )
 
-
-# === MCP Servers Config ===
 def _build_mcp_config() -> dict:
     """Construye la configuración de servidores MCP disponibles."""
     servers = {
-        # Servidor MCP propio — transporte streamable HTTP
         "pokemon": {
             "transport": "streamable_http",
             "url": MCP_SERVER_URL,
         },
     }
 
-    # MCP de terceros: mcp-server-fetch (transporte stdio)
-    # Permite al agente obtener info adicional de la web (Bulbapedia, etc.)
     fetch_cmd = shutil.which("mcp-server-fetch")
     if fetch_cmd:
         servers["fetch"] = {
@@ -80,8 +61,6 @@ def _build_mcp_config() -> dict:
 
     return servers
 
-
-# === Helper: detectar rutas de archivos en las respuestas de tools ===
 def _detect_file_path(content: str, extensions: list[str]) -> str | None:
     """Detecta si el contenido de un ToolMessage es una ruta a un archivo."""
     text = (content or "").strip()
@@ -89,7 +68,6 @@ def _detect_file_path(content: str, extensions: list[str]) -> str | None:
         if text.lower().endswith(ext) and os.path.isfile(text):
             return text
     return None
-
 
 def _find_output_file(pokemon_name: str, extensions: list[str]) -> str | None:
     """Busca archivos generados en el directorio outputs/."""
@@ -108,15 +86,7 @@ def _find_output_file(pokemon_name: str, extensions: list[str]) -> str | None:
                 return str(candidate)
     return None
 
-
-# === Main analysis function ===
 async def analyze_pokemon(pokemon_name: str) -> tuple:
-    """
-    Ejecuta análisis completo del Pokémon usando MCP + LangGraph.
-
-    Returns:
-        (logs, report_markdown, audio_path, image_path)
-    """
     if not pokemon_name or not pokemon_name.strip():
         return "⚠️ Introduce un nombre de Pokémon", "", None, None
 
@@ -124,13 +94,11 @@ async def analyze_pokemon(pokemon_name: str) -> tuple:
     logs: list[str] = []
 
     try:
-        # Construir config de servidores MCP
         mcp_config = _build_mcp_config()
         server_names = list(mcp_config.keys())
         logs.append(f"🔌 Conectando a servidores MCP: {', '.join(server_names)}")
 
         client = MultiServerMCPClient(mcp_config)
-        # Obtener herramientas de todos los servidores MCP
         tools = await client.get_tools()
         tool_names = [t.name for t in tools]
         logs.append(
@@ -138,7 +106,6 @@ async def analyze_pokemon(pokemon_name: str) -> tuple:
             + "\n".join(f"   • {name}" for name in tool_names)
         )
 
-        # Crear agente ReAct con LangGraph
         agent = create_react_agent(llm, tools)
 
         prompt = (
@@ -162,12 +129,10 @@ async def analyze_pokemon(pokemon_name: str) -> tuple:
 
         logs.append(f"\n🚀 Ejecutando análisis de {pokemon_name}...\n")
 
-        # Ejecutar agente
         result = await agent.ainvoke(
             {"messages": [HumanMessage(content=prompt)]}
         )
 
-        # Extraer resultados de los mensajes
         messages = result.get("messages", [])
         report = ""
         image_path = None
@@ -178,16 +143,13 @@ async def analyze_pokemon(pokemon_name: str) -> tuple:
                 tool_name = getattr(msg, "name", "unknown")
                 content = str(msg.content or "")
                 logs.append(
-                    f"🛠️ [{tool_name}]: "
-                    f"{content[:200]}{'...' if len(content) > 200 else ''}"
+                    f"🛠️ [{tool_name}]: {content[:200]}..."
                 )
 
-                # Detectar rutas a archivos de imagen
                 img = _detect_file_path(content, ["png", "jpg", "jpeg"])
                 if img:
                     image_path = img
 
-                # Detectar rutas a archivos de audio
                 aud = _detect_file_path(content, ["mp3"])
                 if aud:
                     audio_path = aud
@@ -199,7 +161,6 @@ async def analyze_pokemon(pokemon_name: str) -> tuple:
                 elif msg.content:
                     report = msg.content
 
-        # Fallback: buscar archivos en outputs/ si no se detectaron en mensajes
         if not image_path:
             image_path = _find_output_file(pokemon_name, ["png", "jpg", "jpeg"])
         if not audio_path:
@@ -229,12 +190,9 @@ async def analyze_pokemon(pokemon_name: str) -> tuple:
         )
     except Exception as e:
         import traceback
-
         error_detail = traceback.format_exc()
         return f"❌ Error: {str(e)}\n\n{error_detail}", "", None, None
 
-
-# === Gradio UI ===
 CSS = """
 #logs_box textarea {
     resize: vertical;
@@ -248,9 +206,7 @@ CSS = """
 with gr.Blocks(theme=gr.themes.Soft(), css=CSS, title="PokéAgent MCP") as demo:
     gr.Markdown(
         "# 🎮 PokéAgent MCP — Analizador de Pokémon\n"
-        "Introduce un nombre de Pokémon para generar un informe completo "
-        "con imagen y audio.\n\n"
-        "*Conectado al servidor MCP vía Streamable HTTP + MCPs de terceros vía stdio.*"
+        "Introduce un nombre de Pokémon para generar un informe completo con imagen y audio."
     )
 
     with gr.Row():
@@ -280,14 +236,12 @@ with gr.Blocks(theme=gr.themes.Soft(), css=CSS, title="PokéAgent MCP") as demo:
                         lines=15,
                     )
 
-    # Click handler
     analyze_btn.click(
         fn=analyze_pokemon,
         inputs=pokemon_input,
         outputs=[logs_output, report_output, audio_output, image_output],
     )
 
-    # También al pulsar Enter
     pokemon_input.submit(
         fn=analyze_pokemon,
         inputs=pokemon_input,

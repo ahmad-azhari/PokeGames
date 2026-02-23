@@ -1,71 +1,60 @@
-# Pokémon AgentKit — Multi‑Agente con LangGraph
+# PokéAgent MCP 🎮
 
-Este proyecto implementa una “Cadena de Montaje Inteligente” con LangGraph:
+Ecosistema avanzado para el análisis de Pokémon basado en el **Model Context Protocol (MCP)**. Utiliza agentes de IA (Gemini/OpenAI) para investigar, resumir y generar recursos multimedia sobre cualquier Pokémon.
 
-- **Investigador**: recupera información cruda (RAG/CSV) y la procesa.
-- **Redactor**: transforma esa información en un reporte útil y genera artefactos.
-- **Revisor**: evalúa calidad/consistencia y decide si se acepta o se reintenta.
+## 🚀 Características
+- **Servidor MCP**: Provee herramientas para recuperación de datos (RAG), procesamiento de estadísticas y generación de archivos.
+- **RAG (ChromaDB)**: Recupera información técnica precisa desde el National Dex.
+- **Multimedia**: Descarga imágenes oficiales de PokéAPI y genera briefings en audio con gTTS.
+- **Análisis Estratégico**: Genera tácticas competitivas detalladas usando LLMs.
+- **Interfaz Gradio**: UI intuitiva para interactuar con el ecosistema.
 
-La orquestación principal está en `src/main.py`.
+## 🛠️ Instalación
 
-## Requisitos
+1.  **Clonar y preparar entorno**:
+    ```bash
+    python -m venv .venv
+    # Activar entorno (Windows)
+    .venv\Scripts\activate
+    # Instalar dependencias
+    pip install -r requirements.txt
+    ```
 
-- Python 3.10+
-- (Opcional) `GOOGLE_API_KEY` para usar Gemini al redactar.
-  - Sin clave, el sistema genera el reporte con una plantilla a partir de los datos recuperados.
+2.  **Configurar variables de entorno**:
+    Crea un archivo `.env` en la raíz con:
+    ```env
+    GOOGLE_API_KEY=tu_api_key_aqui
+    OPENAI_API_KEY=tu_api_key_aqui
+    MCP_SERVER_URL=http://127.0.0.1:8000/mcp/
+    ```
 
-## Instalación
+## ⚡ Ejecución
 
-```powershell
-python -m venv .venv; .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+Para que el ecosistema funcione, debes ejecutar el servidor y luego el cliente:
+
+### 1. Iniciar el Servidor MCP
+En una terminal:
+```bash
+python src/mcp_pokemon_server.py
 ```
 
-## Ejecutar
+### 2. Iniciar la Interfaz Web (Gradio)
+En otra terminal:
+```bash
+python src/app.py
+```
+Accede a `http://127.0.0.1:7860` en tu navegador.
 
-### UI (Gradio)
-
-```powershell
-python .\src\main.py
+### 3. (Opcional) Cliente OpenAI SDK
+Si prefieres probar el agente vía OpenAI SDK:
+```bash
+python src/main_mcp.py
 ```
 
-Introduce un Pokémon (ej: `Blastoise`) y se generará un pack en `outputs/`.
+## 📂 Estructura del Proyecto
+- `src/`: Lógica del servidor MCP, clientes (Gradio, LangChain, OpenAI) y utilidades.
+- `data/`: Base de datos Chroma y archivo CSV `NationalDex.csv`.
+- `outputs/`: Carpeta donde se guardan los reportes, imágenes y audios generados.
 
-### Smoke test (sin UI)
-
-```powershell
-python -c "from src.main import run_app; print(run_app('Blastoise')[1][:200])"
-```
-
-## Requisitos técnicos (LangGraph)
-
-### Arquitectura del grafo
-
-- Nodos/agentes: `investigador`, `redactor`, `revisor`.
-- Enrutamiento: `add_conditional_edges` desde `revisor` decide `END` o reintento.
-- Reintento: nodo `refinar` ajusta `query` y vuelve a `investigador`.
-
-### Estado estructurado
-
-El estado no es solo mensajes; incluye campos como:
-
-- `pokemon_name`, `query`
-- `raw_data`, `stats_analysis`, `report`
-- `retry_count`, `max_retries`
-- `report_path`, `audio_path`, `image_path`
-
-### Herramientas (Tools)
-
-Se integran herramientas de distintas categorías (mínimo 3) y con acciones reales:
-
-- **Búsqueda/Input**: `retrieve_pokemon_context` (RAG si hay API key + fallback CSV offline)
-- **Procesamiento**: `process_and_translate_stats`
-- **Salida/Acción real**: `save_pokemon_markdown` (MD), `generate_audio_briefing` (MP3, si es posible), `download_pokemon_image` (JPG)
-
-## Estructura
-
-- `src/main.py`: Grafo LangGraph + UI.
-- `src/state.py`: Estado tipado.
-- `src/tools.py`: Tools (búsqueda/procesamiento/salida).
-- `src/rag_agent.py`: Recuperación (Chroma opcional + fallback CSV `data/NationalDex.csv`).
-- `data/NationalDex.csv`: Dataset local para fallback offline.
+---
+*Desarrollado con ❤️ para entrenadores Pokémon y entusiastas de la IA.*

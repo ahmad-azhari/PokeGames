@@ -18,11 +18,8 @@ def get_embeddings(model: str = "models/text-embedding-004", api_key: Optional[s
         google_api_key=api_key or os.getenv("GOOGLE_API_KEY")
     )
 
-
 _VS: Chroma | None = None
-
 DEFAULT_COLLECTION_NAME = "pokemon-knowledge"
-
 
 def _default_persist_path(persist_directory: str | Path | None = None) -> Path:
     root_dir = Path(__file__).resolve().parents[1]
@@ -30,13 +27,9 @@ def _default_persist_path(persist_directory: str | Path | None = None) -> Path:
     persist_path.mkdir(parents=True, exist_ok=True)
     return persist_path
 
-
 @lru_cache(maxsize=4)
 def _build_name_index(persist_path_str: str, collection_name: str) -> dict[str, str]:
-    """Carga una vez todos los docs y crea un índice name(casefold)->document.
-
-    Esto permite recuperar por nombre sin embeddings/API keys.
-    """
+    """Crea un índice name(casefold)->document para recuperación rápida."""
     import chromadb
 
     client = chromadb.PersistentClient(path=persist_path_str)
@@ -54,10 +47,8 @@ def _build_name_index(persist_path_str: str, collection_name: str) -> dict[str, 
         if not name:
             continue
         key = name.casefold()
-        # Preferimos el primero que aparezca (suele ser la forma base).
         index.setdefault(key, doc)
     return index
-
 
 def retrieve_pokemon_context_no_embeddings(
     pokemon_name: str,
@@ -65,20 +56,15 @@ def retrieve_pokemon_context_no_embeddings(
     persist_directory: str | Path | None = None,
     collection_name: str = DEFAULT_COLLECTION_NAME,
 ) -> str:
-    """Recupera el documento por nombre desde Chroma sin embeddings.
-
-    Útil cuando no se dispone de GOOGLE_API_KEY.
-    """
+    """Recupera el documento por nombre desde Chroma sin embeddings."""
     name = (pokemon_name or "").strip()
     if not name:
         return ""
 
     persist_path = _default_persist_path(persist_directory)
 
-    # Primero intento exacto (rápido) y luego índice case-insensitive.
     try:
         import chromadb
-
         client = chromadb.PersistentClient(path=str(persist_path))
         collection = client.get_or_create_collection(collection_name)
         exact = collection.get(where={"pokemon_name": name}, include=["documents"])
@@ -86,12 +72,10 @@ def retrieve_pokemon_context_no_embeddings(
         if docs and docs[0]:
             return (docs[0] or "").strip()
     except Exception:
-        # Si falla el filtro exacto (cambios de API), caemos al índice.
         pass
 
     index = _build_name_index(str(persist_path), collection_name)
     return (index.get(name.casefold()) or "").strip()
-
 
 def retrieve_pokemon_context(
     query: str,
@@ -102,16 +86,11 @@ def retrieve_pokemon_context(
     embedding_model: str = "models/text-embedding-004",
     api_key: Optional[str] = None,
 ) -> str:
-    """Recupera contexto de Pokémon.
-
-    - Primero intenta match por nombre (sin embeddings, sin API key).
-    - Si no hay match, intenta búsqueda semántica con embeddings (requiere GOOGLE_API_KEY).
-    """
+    """Recupera contexto de Pokémon intentando match exacto primero y luego búsqueda semántica."""
     q = (query or "").strip()
     if not q:
         return ""
 
-    # 1) Intento determinista por nombre
     by_name = retrieve_pokemon_context_no_embeddings(
         q,
         persist_directory=persist_directory,
@@ -120,7 +99,6 @@ def retrieve_pokemon_context(
     if by_name:
         return by_name
 
-    # 2) Fallback semántico (si hay credenciales)
     try:
         vs = get_vectorstore(
             persist_directory=persist_directory,
@@ -135,17 +113,13 @@ def retrieve_pokemon_context(
     except Exception:
         return ""
 
-
 def get_vectorstore(
     persist_directory: str | Path | None = None,
     collection_name: str = DEFAULT_COLLECTION_NAME,
     embedding_model: str = "models/text-embedding-004",
     api_key: Optional[str] = None,
 ) -> Chroma:
-    """Devuelve un Chroma listo para consulta.
-
-    Nota: este proyecto asume que SIEMPRE usa Chroma (sin fallback CSV).
-    """
+    """Devuelve un Chroma listo para consulta."""
     global _VS
     if _VS is not None:
         return _VS
@@ -153,10 +127,9 @@ def get_vectorstore(
     load_dotenv()
     resolved_key = api_key or os.getenv("GOOGLE_API_KEY")
     if not resolved_key:
-        raise RuntimeError("GOOGLE_API_KEY no configurada (necesaria para embeddings y Chroma).")
+        raise RuntimeError("GOOGLE_API_KEY no configurada.")
 
     persist_path = _default_persist_path(persist_directory)
-
     embeddings = get_embeddings(model=embedding_model, api_key=resolved_key)
     _VS = Chroma(
         embedding_function=embeddings,
@@ -165,12 +138,10 @@ def get_vectorstore(
     )
     return _VS
 
-
 def _normalize_header(header: str) -> str:
     h = (header or "").replace("\ufeff", "")
     h = re.sub(r"\s+", " ", h)
     return h.strip()
-
 
 def _read_nationaldex_rows(csv_path: Path) -> list[dict[str, str]]:
     if not csv_path.exists():
@@ -181,9 +152,7 @@ def _read_nationaldex_rows(csv_path: Path) -> list[dict[str, str]]:
         if not reader.fieldnames:
             raise RuntimeError("CSV sin cabeceras.")
 
-        # Normalizamos cabeceras que vienen con saltos de línea en el nombre.
         field_map = {name: _normalize_header(name) for name in reader.fieldnames}
-
         out: list[dict[str, str]] = []
         for row in reader:
             normalized: dict[str, str] = {}
@@ -193,21 +162,17 @@ def _read_nationaldex_rows(csv_path: Path) -> list[dict[str, str]]:
             out.append(normalized)
         return out
 
-
 def _row_to_text(row: dict[str, str]) -> str:
     dex = row.get("National Dex", "").strip()
     name = row.get("Pokemon Name", "").strip()
     gen = row.get("Generation", "").strip()
-
     type1 = row.get("Type I", "").strip()
     type2 = row.get("Type II", "").strip()
     types = "/".join([t for t in [type1, type2] if t])
-
     ab1 = row.get("Ability I", "").strip()
     ab2 = row.get("Ability II", "").strip()
     hidden = row.get("Hidden Ability", "").strip()
     abilities = ", ".join([a for a in [ab1, ab2] if a])
-
     hp = row.get("HP", "").strip()
     atk = row.get("Attack", "").strip()
     deff = row.get("Defense", "").strip()
@@ -233,33 +198,20 @@ def _row_to_text(row: dict[str, str]) -> str:
             tail += ("; " if tail else "") + f"Hidden: {hidden}"
         parts.append(f"Habilidades: {tail}.")
 
-    # Usamos abreviaturas estándar para que process_and_translate_stats pueda
-    # traducir y extraer números de forma fiable.
     stats_bits = []
-    if hp:
-        stats_bits.append(f"HP {hp}")
-    if atk:
-        stats_bits.append(f"Atk {atk}")
-    if deff:
-        stats_bits.append(f"Def {deff}")
-    if spa:
-        stats_bits.append(f"SpA {spa}")
-    if spd:
-        stats_bits.append(f"SpD {spd}")
-    if spe:
-        stats_bits.append(f"Spe {spe}")
-    if total:
-        stats_bits.append(f"Total {total}")
+    for k, label in [("HP", "HP"), ("Attack", "Atk"), ("Defense", "Def"), ("Special Attack", "SpA"), ("Special Defense", "SpD"), ("Speed", "Spe"), ("Total", "Total")]:
+        v = row.get(k, "").strip()
+        if v:
+            stats_bits.append(f"{label} {v}")
+    
     if stats_bits:
         parts.append("Stats: " + ", ".join(stats_bits) + ".")
 
-    # Añadimos un par de dex locales si existen (útil para queries que usen regiones).
     kanto = row.get("Kanto Dex # (RBYFRLG)", "").strip()
     if kanto:
         parts.append(f"Kanto Dex: {kanto}.")
 
     return " ".join(parts).strip()
-
 
 def rebuild_chroma_from_csv(
     *,
@@ -274,7 +226,7 @@ def rebuild_chroma_from_csv(
     load_dotenv()
     resolved_key = api_key or os.getenv("GOOGLE_API_KEY")
     if not resolved_key:
-        raise RuntimeError("GOOGLE_API_KEY no configurada (necesaria para generar embeddings).")
+        raise RuntimeError("GOOGLE_API_KEY no configurada.")
 
     persist_directory = Path(persist_directory)
     if rebuild and persist_directory.exists():
@@ -336,32 +288,29 @@ def rebuild_chroma_from_csv(
 
     flush()
 
-    # Guardamos a disco explícitamente (según versión, puede ser noop, pero es seguro).
     try:
-        vs.persist()  # type: ignore[attr-defined]
+        vs.persist()
     except Exception:
         pass
 
-    # Conteo aproximado (depende de implementación interna).
     try:
-        count = vs._collection.count()  # type: ignore[attr-defined]
+        count = vs._collection.count()
         print(f"OK: colección '{collection_name}' contiene {count} documentos.")
     except Exception:
-        print(f"OK: embeddings generados en {persist_directory} (colección '{collection_name}').")
-
+        print(f"OK: embeddings generados en {persist_directory}.")
 
 def main() -> None:
     root_dir = Path(__file__).resolve().parents[1]
     default_csv = root_dir / "data" / "NationalDex.csv"
     default_persist = root_dir / "data" / "chroma"
 
-    p = argparse.ArgumentParser(description="(Re)genera embeddings y construye Chroma desde NationalDex.csv")
-    p.add_argument("--csv", type=str, default=str(default_csv), help="Ruta al CSV NationalDex.csv")
-    p.add_argument("--persist", type=str, default=str(default_persist), help="Directorio persistente de Chroma")
-    p.add_argument("--collection", type=str, default=DEFAULT_COLLECTION_NAME, help="Nombre de la colección")
-    p.add_argument("--model", type=str, default="models/text-embedding-004", help="Modelo de embeddings (Gemini)")
-    p.add_argument("--rebuild", action="store_true", help="Borra el directorio de Chroma y lo reconstruye")
-    p.add_argument("--batch-size", type=int, default=128, help="Tamaño de batch para add_texts")
+    p = argparse.ArgumentParser(description="Regenera embeddings y construye Chroma desde CSV")
+    p.add_argument("--csv", type=str, default=str(default_csv))
+    p.add_argument("--persist", type=str, default=str(default_persist))
+    p.add_argument("--collection", type=str, default=DEFAULT_COLLECTION_NAME)
+    p.add_argument("--model", type=str, default="models/text-embedding-004")
+    p.add_argument("--rebuild", action="store_true")
+    p.add_argument("--batch-size", type=int, default=128)
     args = p.parse_args()
 
     rebuild_chroma_from_csv(
@@ -372,7 +321,6 @@ def main() -> None:
         rebuild=bool(args.rebuild),
         batch_size=int(args.batch_size),
     )
-
 
 if __name__ == "__main__":
     main()

@@ -1,10 +1,3 @@
-"""
-Cliente MCP avanzado para Pokémon usando LangChain + MCP Adapters.
-
-Este cliente proporciona control granular sobre las herramientas MCP
-y permite integración con LangGraph si es necesario.
-"""
-
 import asyncio
 import os
 import shutil
@@ -20,13 +13,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS_DIR = PROJECT_ROOT / "outputs"
 OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 
-# Cargar variables de entorno
 load_dotenv(PROJECT_ROOT / ".env")
 
 google_api_key = os.getenv("GOOGLE_API_KEY")
 MCP_SERVER_URL = os.getenv("MCP_SERVER_URL", "http://127.0.0.1:8000/mcp/")
 
-# LLM compatible con LangChain/LangGraph
 chat_model = ChatGoogleGenerativeAI(
     model="gemini-2.0-flash",
     google_api_key=google_api_key,
@@ -35,23 +26,11 @@ chat_model = ChatGoogleGenerativeAI(
     max_tokens=2000,
 )
 
-
 async def run_pokemon_analysis_langchain(pokemon_name: str) -> str:
-    """
-    Ejecuta análisis del Pokémon usando LangChain + MCP + LangGraph.
-    
-    Args:
-        pokemon_name: Nombre del Pokémon
-        
-    Returns:
-        str con el resultado del análisis
-    """
-    
     print(f"\n{'='*60}")
     print(f"Análisis de Pokémon: {pokemon_name}")
     print(f"{'='*60}\n")
     
-    # === Initialize MCP Client (propio + terceros) ===
     mcp_servers = {
         "pokemon": {
             "transport": "streamable_http",
@@ -59,7 +38,6 @@ async def run_pokemon_analysis_langchain(pokemon_name: str) -> str:
         },
     }
 
-    # MCP de terceros: mcp-server-fetch (stdio)
     fetch_cmd = shutil.which("mcp-server-fetch")
     if fetch_cmd:
         mcp_servers["fetch"] = {
@@ -71,7 +49,6 @@ async def run_pokemon_analysis_langchain(pokemon_name: str) -> str:
 
     client = MultiServerMCPClient(mcp_servers)
     
-    # === Get Tools from MCP Server ===
     print("📦 Obteniendo herramientas del servidor MCP...")
     try:
         tools = await client.get_tools()
@@ -82,11 +59,9 @@ async def run_pokemon_analysis_langchain(pokemon_name: str) -> str:
         print(f"❌ Error al obtener herramientas: {e}")
         return f"Error: {e}"
     
-    # === Create ReAct Agent ===
     print("\n🤖 Creando agente ReAct...")
     agent_executor = create_react_agent(chat_model, tools)
     
-    # === Prepare Prompt ===
     user_prompt = f"""Realiza un análisis completo del Pokémon: {pokemon_name}
 
 Por favor:
@@ -103,7 +78,6 @@ Proporciona:
 - Recomendaciones de estrategia
 - Rutas a los archivos generados"""
     
-    # === Run Agent ===
     print("\n🚀 Ejecutando agente...\n")
     try:
         response = await agent_executor.ainvoke(
@@ -113,7 +87,6 @@ Proporciona:
             }
         )
         
-        # === Process Response ===
         print("\n" + "="*60)
         print("RESULTADO DEL ANÁLISIS")
         print("="*60 + "\n")
@@ -130,7 +103,6 @@ Proporciona:
             elif isinstance(message, ToolMessage):
                 print(f"🛠️  Resultado de herramienta ({message.tool_name}):\n{message.content[:200]}...\n")
         
-        # Extrae el resultado final
         final_message = messages[-1]
         if isinstance(final_message, AIMessage):
             return final_message.content
@@ -145,10 +117,7 @@ Proporciona:
     finally:
         await client.close()
 
-
 async def list_mcp_tools() -> None:
-    """Lista todas las herramientas disponibles en el servidor MCP."""
-    
     mcp_servers = {
         "pokemon": {
             "transport": "streamable_http",
@@ -179,20 +148,12 @@ async def list_mcp_tools() -> None:
     finally:
         await client.close()
 
-
 async def main():
-    """Función principal."""
-    
-    # Listar herramientas disponibles
     await list_mcp_tools()
-    
-    # Ejecutar análisis
     result = await run_pokemon_analysis_langchain("Blastoise")
     print(result)
 
-
 if __name__ == "__main__":
-    # Verificar servidor MCP
     import requests
     try:
         response = requests.get(MCP_SERVER_URL, timeout=2)
@@ -202,5 +163,4 @@ if __name__ == "__main__":
         print("Inicia el servidor con: python src/mcp_pokemon_server.py")
         exit(1)
     
-    # Ejecutar cliente
     asyncio.run(main())
